@@ -1,0 +1,231 @@
+import assert from "node:assert/strict";
+import { readFile, stat } from "node:fs/promises";
+import test from "node:test";
+import { runOpenClawVoiceTurn } from "../src/openclaw-turn.mjs";
+
+function fixture() {
+  const cfg = {};
+  const route = { agentId: "test", channel: "clawsat", accountId: "lab", sessionKey: "agent:test:clawsat:direct:device" };
+  const ctxPayload = { SessionKey: route.sessionKey, CommandAuthorized: true };
+  const pcm = Buffer.from([1, 0, 2, 0]);
+  let file;
+  const calls = [];
+  const api = { config: cfg, runtime: {
+    mediaUnderstanding: {
+      async transcribeAudioFile(input) {
+        assert.equal(input.cfg, cfg);
+        assert.equal(input.mime, "audio/wav");
+        assert.equal(input.agentId, "test");
+        assert.deepEqual(input.scopeContext, { sessionKey: route.sessionKey, channel: "clawsat", chatType: "direct" });
+        file = input.filePath;
+        assert.equal((await stat(file)).mode & 0o777, 0o600);
+        const wav = await readFile(file);
+        assert.equal(wav.toString("ascii", 0, 4), "RIFF");
+        assert.deepEqual(wav.subarray(44), pcm);
+        calls.push("stt");
+        return { text: "sample input" };
+      },
+    },
+    channel: { inbound: {
+      async dispatch(input) {
+        assert.equal(input.cfg, cfg);
+        assert.deepEqual(input.route, route);
+        assert.equal(input.channel, "clawsat");
+        assert.equal(input.ctxPayload.BodyForAgent, "sample input");
+        assert.equal(input.ctxPayload.CommandAuthorized, false);
+        calls.push("dispatch");
+        await input.delivery.deliver({ text: "not spoken" }, { kind: "tool" });
+        assert.deepEqual(await input.delivery.deliver({ text: "sample reply" }, { kind: "final" }),
+          { visibleReplySent: false, suppression: { reason: "channel_transform" } });
+        return { dispatched: true, admission: { kind: "dispatch" } };
+      },
+    } },
+  } };
+  async function synthesizeSpeech(input) {
+    assert.deepEqual(input, { cfg, text: "sample reply", channel: "clawsat", accountId: "lab", agentId: "test" });
+    calls.push("tts");
+    return { success: true, outputFormat: "mp3", fileExtension: ".mp3", audioBuffer: Buffer.from("bytes") };
+  }
+  return { params: { api, accountId: "lab", route, ctxPayload, pcm, synthesizeSpeech },
+    calls, get file() { return file; } };
+}
+
+test("passes WAV, resolved route and final reply through host adapters without claiming speaker playback", async () => {
+  const fx = fixture();
+  const result = await runOpenClawVoiceTurn(fx.params);
+  assert.deepEqual(fx.calls, ["stt", "dispatch", "tts"]);
+  assert.deepEqual(result, { kind: "audio", audio: Buffer.from("bytes"),
+    speechFormat: "mp3", fileExtension: ".mp3", replyText: "sample reply" });
+  await assert.rejects(stat(fx.file), { code: "ENOENT" });
+});
+
+test("rejects route/context mismatch without calling the host", async () => {
+  const fx = fixture();
+  fx.params.ctxPayload.SessionKey = "other";
+  await assert.rejects(runOpenClawVoiceTurn(fx.params), /resolved account/);
+  assert.deepEqual(fx.calls, []);
+});
+
+test("cleans up input and never dispatches after STT cancellation", async () => {
+  const fx = fixture();
+  const controller = new AbortController();
+  fx.params.signal = controller.signal;
+  const stt = fx.params.api.runtime.mediaUnderstanding;
+  const original = stt.transcribeAudioFile;
+  stt.transcribeAudioFile = async (input) => {
+    const result = await original(input);
+    controller.abort();
+    return result;
+  };
+  await assert.rejects(runOpenClawVoiceTurn(fx.params), { name: "AbortError" });
+  assert.deepEqual(fx.calls, ["stt"]);
+  await assert.rejects(stat(fx.file), { code: "ENOENT" });
+});
+
+test("never synthesizes a host error as a successful reply", async () => {
+  const fx = fixture();
+  fx.params.api.runtime.channel.inbound.dispatch = async ({ delivery }) => {
+    await delivery.deliver({ isError: true, text: "internal error" }, { kind: "final" });
+  };
+  await assert.rejects(runOpenClawVoiceTurn(fx.params), /dispatch failed/);
+  assert.deepEqual(fx.calls, ["stt"]);
+});
+
+test("does not label invalid synthesis as playable audio", async () => {
+  const fx = fixture();
+  fx.params.synthesizeSpeech = async () => ({ success: false });
+  await assert.rejects(runOpenClawVoiceTurn(fx.params), /invalid or oversized speech/);
+});
+
+test("uses a fresh direct voice envelope and explicit suppression", async () => {
+  const fx = fixture();
+  Object.assign(fx.params.ctxPayload, { agentText: "old", rawText: "old", BodyForCommands: "old" });
+  fx.params.api.runtime.channel.inbound.dispatch = async (input) => {
+    assert.equal(input.ctxPayload.agentText, "sample input");
+    assert.equal(input.ctxPayload.rawText, "sample input");
+    assert.equal(input.ctxPayload.CommandInterpretationSuppressed, true);
+    assert.equal(input.ctxPayload.AccountId, "lab");
+    assert.deepEqual(await input.delivery.deliver({ text: "sample reply" }, { kind: "final" }),
+      { visibleReplySent: false, suppression: { reason: "channel_transform" } });
+    return { dispatched: true, admission: { kind: "dispatch" } };
+  };
+  assert.equal((await runOpenClawVoiceTurn(fx.params)).kind, "audio");
+});
+
+test("rejects a route for another account before touching the host", async () => {
+  const fx = fixture();
+  fx.params.route.accountId = "other";
+  await assert.rejects(runOpenClawVoiceTurn(fx.params), /resolved account/);
+  assert.deepEqual(fx.calls, []);
+});
+
+test("distinguishes quiet capture from omitted transcription", async () => {
+  const fx = fixture();
+  const stt = fx.params.api.runtime.mediaUnderstanding;
+  stt.transcribeAudioFile = async () => ({ decision: {
+    outcome: "skipped", attachmentProcessing: { 0: "completed" },
+  } });
+  assert.deepEqual(await runOpenClawVoiceTurn(fx.params), { kind: "empty-input" });
+  stt.transcribeAudioFile = async () => ({ decision: { outcome: "skipped", attachments: [{
+    attachmentIndex: 0, attempts: [{ outcome: "skipped", reason: "tooSmall: fixture" }],
+  }] } });
+  assert.deepEqual(await runOpenClawVoiceTurn(fx.params), { kind: "empty-input" });
+  stt.transcribeAudioFile = async () => ({ decision: { outcome: "skipped" } });
+  await assert.rejects(runOpenClawVoiceTurn(fx.params), /transcription/);
+});
+
+for (const cause of ["dropped", "terminal", "terminal-result", "delivery", "block-error"]) {
+  test(`discards collected text on ${cause}`, async () => {
+    const fx = fixture();
+    fx.params.api.runtime.channel.inbound.dispatch = async (input) => {
+      await input.delivery.deliver({ text: "sample reply" }, { kind: "final" });
+      if (cause === "terminal") input.replyOptions?.onAgentRunTerminalOutcome?.("failed");
+      if (cause === "delivery") input.delivery.onError?.(new Error("fixture failure"));
+      if (cause === "block-error") await input.delivery.deliver({ isError: true }, { kind: "block" });
+      return { dispatched: cause !== "dropped", admission: { kind: "dispatch" },
+        dispatchResult: cause === "terminal-result" ? {
+          [Symbol.for("openclaw.agentRunTerminalOutcome")]: "failed",
+        } : undefined };
+    };
+    await assert.rejects(runOpenClawVoiceTurn(fx.params), /dispatch failed/);
+    assert.deepEqual(fx.calls, ["stt"]);
+  });
+}
+
+test("speaks exactly 8000 trimmed characters, excluding notices", async () => {
+  const fx = fixture();
+  const reply = "a".repeat(8000);
+  fx.params.api.runtime.channel.inbound.dispatch = async ({ delivery }) => {
+    await delivery.deliver({ text: "status", isStatusNotice: true }, { kind: "final" });
+    await delivery.deliver({ text: "  " }, { kind: "final" });
+    await delivery.deliver({ text: ` ${reply} ` }, { kind: "final" });
+    return { dispatched: true, admission: { kind: "dispatch" } };
+  };
+  fx.params.synthesizeSpeech = async (input) => {
+    assert.equal(input.text, reply);
+    return { success: true, outputFormat: "mp3", fileExtension: ".mp3", audioBuffer: Buffer.from("bytes") };
+  };
+  assert.equal((await runOpenClawVoiceTurn(fx.params)).replyText, reply);
+});
+
+test("forwards cancellation and preserves abort across STT, dispatch and TTS", async () => {
+  for (const stage of ["stt", "dispatch", "tts"]) {
+    const fx = fixture();
+    const controller = new AbortController();
+    fx.params.signal = controller.signal;
+    const { mediaUnderstanding, channel: { inbound } } = fx.params.api.runtime;
+    if (stage === "stt") mediaUnderstanding.transcribeAudioFile = async (_input, execution) => {
+      assert.equal(execution?.signal, controller.signal);
+      controller.abort();
+      return {};
+    };
+    if (stage === "dispatch") inbound.dispatch = async (input) => {
+      assert.equal(input.replyOptions?.abortSignal, controller.signal);
+      controller.abort();
+      return { dispatched: false };
+    };
+    if (stage === "tts") fx.params.synthesizeSpeech = async () => {
+      controller.abort();
+      return { success: false };
+    };
+    await assert.rejects(runOpenClawVoiceTurn(fx.params), { name: "AbortError" });
+  }
+});
+
+test("rejects invalid audio metadata", async () => {
+  for (const overrides of [{ outputFormat: " " }, { fileExtension: "../file" },
+    { audioBuffer: Buffer.alloc(0) }]) {
+    const fx = fixture();
+    fx.params.synthesizeSpeech = async () => ({ success: true, outputFormat: "mp3",
+      fileExtension: ".mp3", audioBuffer: Buffer.from("bytes"), ...overrides });
+    await assert.rejects(runOpenClawVoiceTurn(fx.params), /invalid or oversized speech/);
+  }
+});
+
+test("passes the device prompt separately from the spoken transcript", async () => {
+  const fx = fixture();
+  fx.params.voicePrompt = "  Antworte ohne Markdown.  ";
+  const inbound = fx.params.api.runtime.channel.inbound;
+  const dispatch = inbound.dispatch;
+  inbound.dispatch = async input => {
+    assert.equal(input.ctxPayload.GroupSystemPrompt, "Antworte ohne Markdown.");
+    assert.equal(input.ctxPayload.RawBody, "sample input");
+    return dispatch(input);
+  };
+  await runOpenClawVoiceTurn(fx.params);
+});
+
+test("passes the configured location as context without changing the transcript", async () => {
+  const fx = fixture();
+  fx.params.location = " Küche ";
+  fx.params.voicePrompt = "Ohne Markdown.";
+  const inbound = fx.params.api.runtime.channel.inbound;
+  const dispatch = inbound.dispatch;
+  inbound.dispatch = async input => {
+    assert.equal(input.ctxPayload.GroupSystemPrompt,
+      'Ohne Markdown.\nDiese Sprachanfrage wurde an einem Voice PE an folgendem Standort aufgenommen: "Küche".');
+    assert.equal(input.ctxPayload.RawBody, "sample input");
+    return dispatch(input);
+  };
+  await runOpenClawVoiceTurn(fx.params);
+});

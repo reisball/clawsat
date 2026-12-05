@@ -1,0 +1,51 @@
+{
+  "name": "@reisball/clawsat",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Direct ESPHome Voice PE channel for OpenClaw",
+  "files": [
+    "docs/http-audio.md",
+    "docs/voice-pe-setup.md",
+    "index.mjs",
+    "openclaw.plugin.json",
+    "src",
+    "dist/onboarding-sdk",
+    "!dist/onboarding-sdk/testing",
+    "!dist/onboarding-sdk/examples",
+    "skills"
+  ],
+  "engines": {
+    "node": ">=22.20"
+  },
+  "scripts": {
+    "test": "node --test",
+    "prepare": "node scripts/prepare-onboarding-sdk.mjs",
+    "prepack": "node scripts/prepare-onboarding-sdk.mjs",
+    "pretest": "node scripts/prepare-onboarding-sdk.mjs"
+  },
+  "dependencies": {
+    "esphome-client": "2.1.0"
+  },
+  "openclaw": {
+    "extensions": [
+      "./index.mjs"
+    ],
+    "channel": {
+      "id": "clawsat",
+      "label": "ClawSat",
+      "blurb": "Direct ESPHome Voice PE channel."
+    },
+    "compat": {
+      "pluginApi": ">=2026.11.10"
+    },
+    "build": {
+      "openclawVersion": "2026.12.3"
+    }
+  },
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/reisball/clawsat.git"
+  }
+}

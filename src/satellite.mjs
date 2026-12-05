@@ -1,0 +1,163 @@
+import { randomUUID } from "node:crypto";
+import { maxPcmBytes } from "./pcm.mjs";
+
+const sampleRate = 16000;
+
+function voiced(data, rmsThreshold) {
+  let sum = 0;
+  for (let i = 0; i < data.length; i += 2) sum += data.readInt16LE(i) ** 2;
+  return sum >= rmsThreshold ** 2 * (data.length / 2);
+}
+
+// One controller per authenticated connection. Firmware request IDs do not
+// correlate stop/audio messages, so consume them synchronously in wire order.
+export function attachSatellite({
+  client, events, peer, runTurn, encode, playback, externalAudio, followUp = false, report = () => {},
+  captureMs = 12_000, endSilenceMs = 700, responseMs = 90_000,
+  minSpeechMs = 100, rmsThreshold = 350,
+}) {
+  const minSpeechSamples = Math.ceil(minSpeechMs * sampleRate / 1000);
+  const silenceSamples = Math.ceil(endSilenceMs * sampleRate / 1000);
+  const va = client.voiceAssistant;
+  let active = true;
+  let current;
+  let clip;
+  let nextConversationId;
+  const external = new Set();
+  let drain;
+  function send(event, fields = {}) {
+    va.sendEvent(events[event], Object.entries(fields).map(([name, value]) => ({ name, value })));
+  }
+  function end(turn, outcome) {
+    if (current !== turn) return;
+    current = undefined;
+    clearTimeout(turn.timer);
+    turn.chunks.length = 0;
+    turn.controller.abort();
+    if (outcome !== "sent") {
+      nextConversationId = undefined;
+      clip?.revoke();
+      clip = undefined;
+    }
+    if (active && client.isEncrypted) {
+      if (outcome === "failed") {
+        try { send("ERROR", { code: "backend-error", message: "Voice turn failed" }); } catch {}
+      }
+      try { send("RUN_END"); } catch {}
+    }
+    report("turn.ended", { turnId: turn.id, outcome });
+  }
+  async function process(turn) {
+    try {
+      send("STT_VAD_END");
+      const pcm = Buffer.concat(turn.chunks, turn.bytes);
+      turn.chunks.length = 0;
+      const { signal } = turn.controller;
+      const result = await runTurn({
+        pcm, signal, turnId: turn.id,
+        onTranscript(text) {
+          signal.throwIfAborted();
+          send("STT_END", { text: text.slice(0, 500) });
+          send("INTENT_START");
+        },
+      });
+      signal.throwIfAborted();
+      if (result.kind !== "audio") return end(turn, result.kind);
+      if (externalAudio) {
+        // The HTTP client owns a separate bounded budget. No replay or fallback.
+        clearTimeout(turn.timer);
+        const pending = externalAudio.play(result, signal);
+        external.add(pending);
+        let output;
+        try { output = await pending; } finally { external.delete(pending); }
+        try {
+          report("output.http", { turnId: turn.id, outcome: output.state, errorCode: output.errorCode });
+        } catch {} // Diagnostics cannot affect routing.
+        signal.throwIfAborted();
+        if (current !== turn || !active || !client.isEncrypted) return;
+        send("INTENT_END", { conversation_id: turn.id, continue_conversation: "0" });
+        return end(turn, output.success ? "external-completed" : "failed");
+      }
+      const audio = await encode({ ...result, signal });
+      signal.throwIfAborted();
+      if (current !== turn || !active || !client.isEncrypted) return;
+      clip = playback.publish(audio, peer);
+      const keepListening = followUp && !turn.isFollowUp;
+      if (keepListening) nextConversationId = turn.id;
+      send("INTENT_END", { conversation_id: turn.id, continue_conversation: keepListening ? "1" : "0" });
+      send("TTS_START", { text: result.replyText.slice(0, 500) });
+      send("TTS_END", { url: clip.url });
+      end(turn, "sent");
+    } catch {
+      end(turn, "failed");
+    }
+  }
+  function finishCapture(turn) {
+    if (turn.processing || current !== turn) return;
+    if (turn.speechSamples < minSpeechSamples) return end(turn, "empty-input");
+    turn.processing = true;
+    clearTimeout(turn.timer);
+    turn.timer = setTimeout(() => end(turn, "failed"), responseMs);
+    void process(turn);
+  }
+  const request = client.on("voiceAssistantRequest", ({ start, conversationId }) => {
+    if (!active || !client.isEncrypted) return;
+    if (!start) {
+      if (current) end(current, "cancelled");
+      return;
+    }
+    // Do not replay, replace, or add a second turn on an ambiguous start.
+    if (current) return;
+    clip?.revoke();
+    clip = undefined;
+    const turn = {
+      id: randomUUID(), isFollowUp: !!nextConversationId && conversationId === nextConversationId,
+      chunks: [], bytes: 0, speechSamples: 0, quietSamples: 0,
+      controller: new AbortController(), processing: false,
+    };
+    nextConversationId = undefined;
+    current = turn;
+    turn.timer = setTimeout(() => finishCapture(turn), captureMs);
+    try {
+      va.respondToRequest();
+      send("RUN_START");
+      send("STT_VAD_START");
+      send("STT_START");
+      report("turn.started", { turnId: turn.id });
+    } catch {
+      end(turn, "failed");
+    }
+  });
+  const audio = client.on("voiceAssistantAudio", ({ data, end: last }) => {
+    const turn = current;
+    if (!turn || turn.processing) return;
+    if (!Buffer.isBuffer(data) || data.length % 2 || turn.bytes + data.length > maxPcmBytes) {
+      end(turn, "failed");
+      return;
+    }
+    if (data.length) {
+      turn.chunks.push(Buffer.from(data));
+      turn.bytes += data.length;
+      const samples = data.length / 2;
+      if (voiced(data, rmsThreshold)) {
+        turn.speechSamples += samples;
+        turn.quietSamples = 0;
+      } else {
+        turn.quietSamples += samples;
+      }
+    }
+    if (last || (turn.speechSamples >= minSpeechSamples && turn.quietSamples >= silenceSamples)
+      || (!turn.speechSamples && turn.quietSamples >= sampleRate * 5)) finishCapture(turn);
+  });
+  return () => {
+    if (!active) return drain;
+    active = false;
+    request[Symbol.dispose]();
+    audio[Symbol.dispose]();
+    if (current) end(current, "disconnected");
+    clip?.revoke();
+    clip = undefined;
+    drain = Promise.allSettled(external);
+    return drain;
+  };
+}
