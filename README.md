@@ -1,25 +1,16 @@
 # ClawSat
 
-Experimental external OpenClaw channel for direct ESPHome Voice PE integration.
-The satellite keeps its wake word and uses its own speaker by default. OpenClaw owns transcription,
-agent routing, conversation state and synthesis. No separate relay or firmware
-change is needed. ClawSat is experimental; direct speaker playback has been
-tested on stock Voice PE hardware.
+ClawSat connects the [Home Assistant Voice Preview Edition](https://www.home-assistant.io/voice-pe/)
+directly to OpenClaw. Say the device's wake word to talk to your OpenClaw
+agent and hear the reply on the device's speaker. No Home Assistant server,
+separate relay, or firmware change is required.
 
 ## Requirements
 
-- OpenClaw 2026.11.10 or later, Node 22.20 or later, and ffmpeg on the gateway.
-- A Voice PE running firmware with ESPHome Native API audio and Noise encryption
-  enabled. Guided setup stores the key in the gateway profile's protected
-  credentials directory. For manual setup with an existing key, use a protected
-  gateway environment variable. Never put PSKs into config, commands, or logs.
-  Only one Native API client can own the device's
-  Assist subscription; release the previous Assist owner before testing.
-- Use an explicit gateway LAN IPv4 address and a port reachable from the assigned
-  device. HTTP audio is unencrypted: keep this endpoint on a trusted LAN and
-  restrict it to the device network. URLs are random, short-lived, and checked
-  against the configured device's IPv4 address. Do not forward the listener
-  through a proxy or NAT.
+- Home Assistant Voice Preview Edition on your LAN, with its stock ESPHome firmware.
+- OpenClaw 2026.11.10 or later, Node.js 22.20 or later, and `ffmpeg` on the gateway.
+- Speech-to-text and text-to-speech configured in OpenClaw.
+- A gateway LAN IPv4 address and playback port reachable directly by the Voice PE.
 
 ## Quick start
 
@@ -30,7 +21,9 @@ tested on stock Voice PE hardware.
 
 ## Configuration
 
-Use this manual example if you already have the device's ESPHome Noise key:
+Use this manual example if you already have the device's ESPHome Noise key.
+Provide the key through a protected gateway environment variable; do not
+put it in configuration, commands, or logs.
 
 ```json
 {
@@ -61,27 +54,13 @@ input to choose the account, agent, or session. Voice transcripts cannot invoke
 OpenClaw chat commands. The device's `followUp` option allows one hands-free
 follow-up per wake, in the same OpenClaw session.
 
-ClawSat subscribes only on an encrypted Native API connection and reconnects
-with a fresh client. It bounds PCM capture by size, silence and time, and converts
-supported TTS output to mono 48 kHz PCM16 WAV. Stock firmware fetches the URL supplied
-by its native `TTS_END` event. Sending a URL does not establish audibility; this local path is not retried automatically.
+### Local speaker playback
 
-## Diagnostics and validation
-
-`npm ci && npm test` exercises provider boundaries, device wake/follow-up,
-failure, cancellation, and actual local HTTP fetch of synthesized fixture audio.
-The fixture uses SDK doubles; verify actual dispatch on an isolated host. For
-hardware acceptance confirm the first reply and follow-up are audible, a failed
-turn returns the device to idle, and a disconnect/reconnect does not replay audio.
-
-The gateway logger receives one JSON event per invocation at info or warn;
-filter by `service: clawsat` and correlate `turnId` across events.
-No transcripts, reply text, URLs, device addresses, or secrets are logged.
-For example:
-
-```json
-{"timestamp":"2026-01-01T12:00:00.000Z","level":"info","service":"clawsat","event":"turn.ended","message":"turn ended","deviceId":"lab-voice","turnId":"b40532c7-c520-42b6-813d-95829750ea91","outcome":"sent"}
-```
+Set `playbackHost` to an explicit LAN IPv4 address and `playbackPort` to a
+port the Voice PE can reach. The device fetches its reply over unencrypted
+HTTP. Keep the listener on a trusted LAN, restrict it to the device network,
+and do not forward it through a proxy or NAT. Playback URLs are random,
+short-lived, and checked against the configured device address.
 
 ### Voice and recording options
 
@@ -124,6 +103,11 @@ fields to the existing device entry:
 
 See the [HTTP audio profile](docs/http-audio.md) for the wire contract and
 the Regisseur example. No device recording or OpenClaw routing settings change.
+
+## Diagnostics
+
+See [Diagnostics and validation](docs/diagnostics.md) for gateway logs,
+automated tests, and hardware checks.
 
 ## License
 
