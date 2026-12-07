@@ -19,7 +19,13 @@ For example:
 {"timestamp":"2026-01-01T12:00:00.000Z","level":"info","service":"clawsat","event":"turn.ended","message":"turn ended","deviceId":"lab-voice","turnId":"b40532c7-c520-42b6-813d-95829750ea91","outcome":"sent"}
 ```
 
-## How local playback works
+## Playback on the Voice PE speaker
+
+Set `playbackHost` to an explicit LAN IPv4 address and `playbackPort` to a
+port the Voice PE can reach. The device fetches its reply over unencrypted
+HTTP. Keep the listener on a trusted LAN, restrict it to the device network,
+and do not forward it through a proxy or NAT. Playback URLs are random,
+short-lived, and checked against the configured device address.
 
 ClawSat subscribes only on an encrypted Native API connection and reconnects
 with a fresh client. It bounds PCM capture by size, silence and time, and converts
