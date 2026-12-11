@@ -43,7 +43,7 @@ openclaw plugins install clawhub:@reisball/clawsat
 Use the `.tgz` from [GitHub Releases](https://github.com/reisball/clawsat/releases), or build it from source with `npm ci && npm pack`. Install the archive by path:
 
 ```sh
-openclaw plugins install ./reisball-clawsat-0.1.0.tgz
+openclaw plugins install ./reisball-clawsat-0.1.1.tgz
 ```
 
 ## Configuration
