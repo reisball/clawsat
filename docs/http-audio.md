@@ -1,4 +1,23 @@
-# HTTP audio playback profile
+# HTTP audio playback
+
+## ClawSat configuration
+
+The default is `"output": "voice_pe"`. To use an external receiver, add these
+fields to the existing device entry:
+
+```json
+{
+  "output": "http",
+  "externalAudio": {
+    "url": "https://receiver.example/v1/audio-playback",
+    "tokenEnv": "CLAWSAT_AUDIO_TOKEN"
+  }
+}
+```
+
+No device recording or OpenClaw routing settings change.
+
+## HTTP audio profile
 
 1. POST the complete WAV as the raw body with `Content-Type: audio/wav`.
    Use signed 16-bit little-endian PCM (16 kHz, mono), up to 30 seconds.

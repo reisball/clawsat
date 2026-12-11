@@ -5,8 +5,10 @@
   "type": "module",
   "description": "Direct ESPHome Voice PE channel for OpenClaw",
   "files": [
+    "docs/diagnostics.md",
     "docs/http-audio.md",
     "docs/voice-pe-setup.md",
+    "docs/voice-and-recording.md",
     "index.mjs",
     "openclaw.plugin.json",
     "src",

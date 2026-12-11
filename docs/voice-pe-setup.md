@@ -30,7 +30,8 @@ Assistant, external ESPHome API client, or second Wi-Fi network is needed.
      from Noise to plaintext.
 4. **Listen.** After setup reports fresh encrypted verification, check the
    gateway applied the configuration and has STT/TTS configured. Release any
-   previous Assist owner. Say the wake word and ask a short question. Confirm
+   previous Assist owner: only one Native API client can own the Assist
+   subscription. Say the wake word and ask a short question. Confirm
    the reply is audible on that Voice PE; if adding another satellite, also
    check a previously paired one.
 
