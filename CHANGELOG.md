@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1
+
+- Declare the Voice category for ClawHub discovery. No runtime changes.
+
 ## 0.1.0
 
 - Connect a Home Assistant Voice Preview Edition directly to OpenClaw over your local network without running Home Assistant or a separate relay.

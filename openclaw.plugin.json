@@ -1,6 +1,7 @@
 {
   "id": "clawsat",
   "name": "ClawSat",
+  "categories": ["voice"],
   "channels": [
     "clawsat"
   ],
