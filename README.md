@@ -26,9 +26,25 @@ running its stock ESPHome firmware. Other devices have not been verified.
 ## Quick start
 
 1. Configure speech-to-text and text-to-speech on your OpenClaw gateway.
-2. Install the built ClawSat archive on the gateway: `openclaw plugins install ./reisball-clawsat-0.1.0.tgz`. To build the archive from source, run `npm ci && npm pack` in the repository.
+2. [Install ClawSat](#installation) on the gateway.
 3. On Linux or macOS, run `openclaw clawsat setup` and follow the [Voice PE setup guide](docs/voice-pe-setup.md). On native Windows, use the manual environment-backed configuration below.
 4. Check that the gateway has applied the configuration. Say the wake word, ask a short question, and confirm the reply is audible on the Voice PE.
+
+## Installation
+
+Once ClawSat is published on [ClawHub](https://clawhub.ai/reisball/plugins/clawsat), install it with:
+
+```sh
+openclaw plugins install clawhub:@reisball/clawsat
+```
+
+### Install from an archive
+
+Use the `.tgz` from [GitHub Releases](https://github.com/reisball/clawsat/releases), or build it from source with `npm ci && npm pack`. Install the archive by path:
+
+```sh
+openclaw plugins install ./reisball-clawsat-0.1.0.tgz
+```
 
 ## Configuration
 
