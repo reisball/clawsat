@@ -2,9 +2,14 @@ import { setTimeout as delay } from "node:timers/promises";
 import { EspHomeClient, VoiceAssistantEvent, VoiceAssistantSubscribeFlag } from "esphome-client";
 import { attachSatellite } from "./satellite.mjs";
 
+// A full maximum-backoff interval distinguishes recovery from connect/drop loops.
+const STABLE_SESSION_MS = 30_000;
+
 export async function runNativeDevice({
   device, psk, signal, runTurn, playback, encode, externalAudio, report,
   makeClient = (options) => new EspHomeClient(options),
+  now = () => performance.now(),
+  wait = (ms, signal) => delay(ms, undefined, { signal }),
 }) {
   if (!/^[A-Za-z0-9+/]{43}=$/.test(psk ?? "") || Buffer.from(psk, "base64").toString("base64") !== psk) {
     throw new TypeError("A 32-byte ESPHome Noise PSK is required");
@@ -17,8 +22,10 @@ export async function runNativeDevice({
     });
     let detach;
     let disconnect;
+    let disconnectedAt;
     const disconnected = new Promise((resolve) => {
       disconnect = client.on("disconnect", () => {
+        disconnectedAt ??= now();
         detach?.();
         resolve();
       });
@@ -44,10 +51,12 @@ export async function runNativeDevice({
           followUp: device.followUp, captureMs: device.captureMs, endSilenceMs: device.endSilenceMs,
           minSpeechMs: device.minSpeechMs, rmsThreshold: device.rmsThreshold, report,
         });
+        const connectedAt = now();
         client.voiceAssistant.subscribe(VoiceAssistantSubscribeFlag.API_AUDIO);
         report("device.connected", { transport: "noise", assistSubscription: "requested" });
-        retryMs = 1000;
         await Promise.race([disconnected, stopped]);
+        // Observe transport lifetime, not time spent draining a disconnected turn.
+        if (!signal.aborted && disconnectedAt - connectedAt >= STABLE_SESSION_MS) retryMs = 1000;
         if (!signal.aborted) report("device.disconnected", {});
       }
     } catch {
@@ -58,7 +67,8 @@ export async function runNativeDevice({
       signal.removeEventListener("abort", onAbort);
       try { client.disconnect(); } finally { await drain; }
     }
-    try { await delay(retryMs, undefined, { signal }); } catch { return; }
+    if (signal.aborted) return;
+    try { await wait(retryMs, signal); } catch { return; }
     retryMs = Math.min(30_000, retryMs * 2);
   }
 }
