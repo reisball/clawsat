@@ -14,6 +14,14 @@ export class ManagedKeyError extends Error {
   }
 }
 
+// Only expected environment credential failures are recoverable per device.
+export class EnvironmentKeyError extends Error {
+  constructor(reason) {
+    super("Missing or invalid ESPHome Noise PSK in the configured credential source");
+    this.reason = reason;
+  }
+}
+
 async function ensureDirectory(dir) {
   await mkdir(dir, { mode: 0o700 }).catch((error) => { if (error.code !== "EEXIST") throw error; });
   const stat = await lstat(dir);
@@ -124,5 +132,5 @@ export async function resolveDevicePsk(device) {
   }
   const key = device.managedKeyMac === undefined && device.pskEnv !== undefined ? process.env[device.pskEnv] : undefined;
   if (validPsk(key)) return key;
-  throw new Error("Missing or invalid ESPHome Noise PSK in the configured credential source");
+  throw new EnvironmentKeyError(key === undefined ? "env-key-missing" : "env-key-invalid");
 }
