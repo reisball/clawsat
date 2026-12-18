@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { satelliteOutput } from "./output-contract.mjs";
 import { maxPcmBytes } from "./pcm.mjs";
 
 const sampleRate = 16000;
@@ -12,7 +13,7 @@ function voiced(data, rmsThreshold) {
 // One controller per authenticated connection. Firmware request IDs do not
 // correlate stop/audio messages, so consume them synchronously in wire order.
 export function attachSatellite({
-  client, events, peer, runTurn, encode, playback, externalAudio, followUp = false, report = () => {},
+  client, events, peer, runTurn, playback, output = satelliteOutput(), followUp = false, report = () => {},
   captureMs = 12_000, endSilenceMs = 700, responseMs = 90_000,
   minSpeechMs = 100, rmsThreshold = 350,
 }) {
@@ -68,20 +69,18 @@ export function attachSatellite({
       });
       signal.throwIfAborted();
       if (result.kind !== "audio") return end(turn, result.kind);
-      if (externalAudio) {
-        // The HTTP client owns a separate bounded budget. No replay or fallback.
-        clearTimeout(turn.timer);
-        const output = await externalAudio.play(result, signal);
-        diagnose("output.http", { turnId: turn.id, outcome: output.state, errorCode: output.errorCode });
-        signal.throwIfAborted();
-        if (current !== turn || !active || !client.isEncrypted) return;
-        send("INTENT_END", { conversation_id: turn.id, continue_conversation: "0" });
-        return end(turn, output.success ? "external-completed" : "failed");
+      if (!output.satellite) clearTimeout(turn.timer);
+      const delivery = await output.play(result, signal, playback);
+      if (!output.satellite) {
+        diagnose("output." + output.id, { turnId: turn.id, outcome: delivery.state, errorCode: delivery.errorCode });
       }
-      const audio = await encode({ ...result, signal });
       signal.throwIfAborted();
       if (current !== turn || !active || !client.isEncrypted) return;
-      clip = playback.publish(audio, peer);
+      if (!output.satellite) {
+        send("INTENT_END", { conversation_id: turn.id, continue_conversation: "0" });
+        return end(turn, delivery.success ? "external-completed" : "failed");
+      }
+      clip = playback.publish(delivery.audio, peer);
       const keepListening = followUp && !turn.isFollowUp;
       if (keepListening) nextConversationId = turn.id;
       send("INTENT_END", { conversation_id: turn.id, continue_conversation: keepListening ? "1" : "0" });

@@ -9,12 +9,12 @@ A voice turn begins when the satellite requests audio capture. The protocol can 
 1. **Connect.** The Gateway resolves a distinct route per configured device. Each device has its own encrypted Native API connection, Assist subscription and retry delay.
 2. **Capture.** One request is active per connection. Duplicate starts during an active turn are ignored. ClawSat receives PCM frames in wire order and stops at [the recording limits](voice-and-recording.md#tune-the-microphone).
 3. **Transcribe and reply.** A temporary WAV goes to OpenClaw STT. Empty input stops before dispatch. The agent receives the transcript in the configured session. Only final reply text goes to TTS. Empty replies produce no audio.
-4. **Deliver.** Local playback publishes an in-memory WAV and sends its URL to the Voice PE. A new accepted start revokes the previous clip. [HTTP output](http-audio.md) sends one POST and follows the receiver's job status.
+4. **Deliver.** Local playback publishes an in-memory WAV and sends its URL to the Voice PE. A new accepted start revokes the previous clip. [HTTP output](http-audio.md) sends one POST and follows the receiver's job status. [MusicCast](musiccast.md) publishes a speaker-specific WAV, starts DLNA playback and watches the transport until it stops.
 5. **Finish.** ClawSat logs `turn.ended` with the turn ID and outcome. Local `sent` means the URL was issued. A listener must check actual sound.
 
 ## Cancellation boundaries
 
-Once capture finishes, a 90-second response timer covers normal processing. HTTP output replaces that timer with its own budget when delivery begins.
+Once capture finishes, a 90-second response timer covers normal processing. HTTP and MusicCast replace that timer with their own budgets when delivery begins.
 
 | Stage | What happens on cancellation |
 | --- | --- |
@@ -23,6 +23,7 @@ Once capture finishes, a 90-second response timer covers normal processing. HTTP
 | Buffered synthesis | The inspected `synthesizeSpeech` interface has provider timeouts and no caller abort signal. ClawSat waits for settlement and discards late audio. |
 | Local conversion | Abort terminates FFmpeg and waits for process close. The encoder has a 15-second limit. |
 | HTTP conversion and requests | A shared 90-second budget covers the whole output and each request has a 10-second budget. Aborting local work may leave a remote job playing. There is no replay or speaker fallback. |
+| MusicCast | A 60-second budget covers conversion, setup and playback. Requests have a 3.5-second limit. Cleanup revokes the clip and attempts to stop unfinished playback and restore settings within a separate 15-second budget. |
 
 ## Disconnect and shutdown
 

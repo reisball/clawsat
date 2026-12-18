@@ -24,7 +24,7 @@
 
 🎙️ **Voice conversations** — Use OpenClaw's speech recognition, agents and speech synthesis. Enable one hands-free follow-up on the Voice PE speaker.<br>
 🏠 **Rooms and routing** — Give each device its own session, agent binding, room context and recording settings.<br>
-🔊 **Playback** — Hear the reply on the satellite or send it to an [HTTP audio receiver](docs/http-audio.md).<br>
+🔊 **Playback** — Choose a speaker per satellite. Use its built-in speaker, an [HTTP audio receiver](docs/http-audio.md) or [Yamaha MusicCast](docs/musiccast.md) in the development build.<br>
 🔑 **Pairing** — Set up a device from the terminal or use an existing Noise key. The development build also supports [agent-guided setup](docs/agent-setup.md).<br>
 🔎 **Diagnostics** — [Trace a missing reply](docs/diagnostics.md#trace-a-missing-reply) using connection and turn events without logging transcripts or keys.
 
@@ -36,7 +36,7 @@
 - A [Home Assistant Voice Preview Edition](https://www.home-assistant.io/voice-pe/) on a trusted LAN. This is the verified device. Other satellites are untested.
 - An OpenClaw Gateway with plugin API 2026.11.10 or later, a configured agent, speech-to-text, text-to-speech and `ffmpeg` on its PATH.
 - A Node.js version supported by your Gateway. OpenClaw 2026.11.10 and 2026.12.3 require Node 24.16+ within the 24.x line or 26.1+. [Check your version](docs/setup.md#1-prepare-the-gateway).
-- For Voice PE playback, a Gateway LAN IPv4 address and free port reachable directly by the satellite. The [HTTP-only option](docs/http-audio.md#clawsat-configuration) in the development build needs no local listener.
+- For Voice PE or MusicCast playback, a Gateway LAN IPv4 address and free port reachable directly by the selected speaker. The [HTTP-only option](docs/http-audio.md#clawsat-configuration) in the development build needs no local listener.
 
 <a name="installation"></a>
 
@@ -58,7 +58,7 @@ Alternatively, download [the v0.1.1 archive](https://github.com/reisball/clawsat
 openclaw plugins install ./reisball-clawsat-0.1.1.tgz
 ```
 
-**Using v0.1.1?** Follow the [v0.1.1 setup guide](https://github.com/reisball/clawsat/blob/v0.1.1/docs/voice-pe-setup.md). Agent-guided setup, `--retry-provisioning` and HTTP-only operation without a local listener require the [0.2.0 development build](#build-from-source). [Compare the two versions](docs/migration.md).
+**Using v0.1.1?** Follow the [v0.1.1 setup guide](https://github.com/reisball/clawsat/blob/v0.1.1/docs/voice-pe-setup.md). Agent-guided setup, `--retry-provisioning`, MusicCast and HTTP-only operation without a local listener require the [0.2.0 development build](#build-from-source). [Compare the two versions](docs/migration.md).
 
 <a name="quick-start"></a>
 

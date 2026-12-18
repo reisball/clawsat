@@ -2,7 +2,8 @@ import { createServer } from "node:http";
 import { once } from "node:events";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { resolveHttpAudio, validOutputConfig } from "../src/http-audio.mjs";
+import { validOutputConfig } from "../src/outputs.mjs";
+import { resolveHttpAudio } from "../src/http-audio.mjs";
 import { timestampGapM4a } from "../test-support/audio-fixtures.mjs";
 import { encodeExternalWav } from "../src/playback.mjs";
 

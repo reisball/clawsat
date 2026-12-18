@@ -1,17 +1,11 @@
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { setTimeout as delay } from "node:timers/promises";
+import { OutputCredentialError, outputResult } from "./output-contract.mjs";
 import { encodeExternalWav } from "./playback.mjs";
 
 const envName = /^[A-Z][A-Z0-9_]{0,79}$/;
 const safeBearer = /^[A-Za-z0-9._~+/-]+=*$/;
-
-export class HttpAudioCredentialError extends TypeError {
-  constructor(reason) {
-    super("Missing or invalid external audio token");
-    this.reason = reason;
-  }
-}
 
 function endpoint(value, base) {
   if (typeof value !== "string" || !value || value.length > 2048 || /[\s\\]/u.test(value)) return;
@@ -60,14 +54,10 @@ function request(url, { method, headers, signal, body }) {
   });
 }
 
-export function validOutputConfig(account) {
-  return Array.isArray(account?.devices) && account.devices.every((device) => {
-    if (!device) return false;
-    if (device.output === undefined || device.output === "voice_pe") return device.externalAudio === undefined;
-    const tokenEnv = device.externalAudio?.tokenEnv;
-    return device.output === "http" && !!endpoint(device.externalAudio?.url)
-      && (tokenEnv === undefined || (typeof tokenEnv === "string" && envName.test(tokenEnv)));
-  });
+export function validHttpAudio(config) {
+  const tokenEnv = config?.tokenEnv;
+  return !!endpoint(config?.url)
+    && (tokenEnv === undefined || (typeof tokenEnv === "string" && envName.test(tokenEnv)));
 }
 
 export function resolveHttpAudio(config, {
@@ -78,10 +68,9 @@ export function resolveHttpAudio(config, {
   if (!target) throw new TypeError("Invalid external audio URL");
   const bearer = config.tokenEnv === undefined ? undefined : env[config.tokenEnv];
   if (config.tokenEnv !== undefined && (typeof bearer !== "string" || bearer.length > 4096 || !safeBearer.test(bearer))) {
-    throw new HttpAudioCredentialError(bearer === undefined ? "http-token-missing" : "http-token-invalid");
+    throw new OutputCredentialError("Missing or invalid external audio token", bearer === undefined ? "http-token-missing" : "http-token-invalid");
   }
   const headers = bearer ? { Authorization: "Bearer " + bearer } : {};
-  const outcome = (state, errorCode) => ({ state, success: state === "completed", ...(errorCode && { errorCode }) });
   return {
     async play(speech, signal) {
       let sent = false;
@@ -95,21 +84,21 @@ export function resolveHttpAudio(config, {
         const submitted = await request(target, { method: "POST", signal: requestSignal(),
           headers: { ...headers, "Content-Type": "audio/wav", "Content-Length": wav.byteLength }, body: wav });
         const statusUrl = endpoint(submitted.location, target);
-        if (submitted.status !== 202 || !statusUrl) return outcome("outcome_unknown", "invalid_acceptance");
+        if (submitted.status !== 202 || !statusUrl) return outputResult("outcome_unknown", "invalid_acceptance");
         while (true) {
           budget.throwIfAborted();
           const response = await request(statusUrl, { method: "GET", signal: requestSignal(),
             headers: { ...headers, Accept: "application/json" } });
           if (response.status !== 200 || response.body === undefined) {
-            return outcome("outcome_unknown", "invalid_status");
+            return outputResult("outcome_unknown", "invalid_status");
           }
           const { state } = JSON.parse(response.body);
-          if (state === "completed" || state === "failed") return outcome(state);
-          if (state !== "queued" && state !== "running") return outcome("outcome_unknown", "invalid_status");
+          if (state === "completed" || state === "failed") return outputResult(state);
+          if (state !== "queued" && state !== "running") return outputResult("outcome_unknown", "invalid_status");
           await delay(pollMs, undefined, { signal: budget });
         }
       } catch {
-        return outcome(sent ? "outcome_unknown" : "failed", budget.aborted ? "aborted_or_timed_out" :
+        return outputResult(sent ? "outcome_unknown" : "failed", budget.aborted ? "aborted_or_timed_out" :
           sent ? "transport_or_receipt_error" : "encode_error");
       }
     },

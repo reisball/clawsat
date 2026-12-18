@@ -22,7 +22,7 @@ Separate verified observations from suspected causes. -->
 - OpenClaw version:
 - Node.js version and OS:
 - Device model and firmware / ESPHome version (if relevant):
-- Output mode (Voice PE or HTTP, if relevant):
+- Output mode (Voice PE, HTTP or MusicCast, if relevant):
 
 ## Reproduction and evidence
 

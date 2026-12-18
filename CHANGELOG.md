@@ -6,6 +6,7 @@ The next release targets `v0.2.0`. A source build produces `reisball-clawsat-0.2
 
 ### Added
 
+- Select [Yamaha MusicCast](docs/musiccast.md) per satellite alongside Voice PE and HTTP playback. A shared provider registry handles selection, validation and listener requirements.
 - Run HTTP-only accounts without a local playback address, port or listener. Mixed accounts open the shared server only for usable local speakers (#33).
 - Inspect a Wi-Fi-connected Voice PE from an owner conversation and review a one-time native approval with [agent-guided setup](docs/agent-setup.md) (#3).
 - Recover an explicitly rejected first key with [`--retry-provisioning`](docs/voice-pe-setup.md#explicitly-rejected-first-key) after fresh identity and provisioning checks. The existing key is reused (#8).

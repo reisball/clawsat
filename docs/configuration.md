@@ -10,11 +10,11 @@ Enable the installed plugin under `plugins.entries.clawsat.enabled`. Put device 
 | --- | --- | --- |
 | `enabled` | Boolean | Must be `true` to start. Guided setup enables the channel if unset and preserves an explicit `false`. |
 | `playbackHost` | Gateway LAN IPv4 | Bind to a specific local interface. `0.0.0.0` is rejected. |
-| `playbackPort` | Integer 1–65535 | Free TCP port on the Gateway. Guided setup suggests 8744. Required for local speakers. |
+| `playbackPort` | Integer 1–65535 | Free TCP port on the Gateway. Guided setup suggests 8744. Required for Voice PE and MusicCast. |
 | `devices` | Array of 1–4 devices | Each device needs a unique ID and IPv4 address. |
 | `defaults` | Optional object | Sets the five shared [voice options](#voice-options). |
 
-If any configured device uses `voice_pe` or omits `output`, both playback settings are required. On an HTTP-only account you can omit both. Any supplied values must still be valid. The development build opens a single shared listener only when at least one local device has usable credentials. A bind error then prevents startup.
+If any configured device uses `voice_pe` or `musiccast`, or omits `output`, both playback settings are required. On an HTTP-only account you can omit both. Any supplied values must still be valid. The development build opens a single shared listener only when at least one device using Voice PE or MusicCast playback has usable credentials. A bind error then prevents startup.
 
 ## Device settings
 
@@ -23,15 +23,20 @@ Each entry in `devices` needs `id`, `host`, `serverName` and exactly one [creden
 | Field | Value | Effect |
 | --- | --- | --- |
 | `id` | 1–40 characters, matching `^[a-z][a-z0-9-]{0,39}$` | Stable direct peer ID. Start with a lowercase letter. |
-| `host` | Device LAN IPv4 | Native API destination and expected source address for local audio downloads. |
+| `host` | Device LAN IPv4 | Native API destination and expected source address for Voice PE audio downloads. |
 | `port` | Integer 1–65535, default 6053 | Native API port. Guided setup uses 6053. |
 | `serverName` | 1–63 characters | Exact ESPHome hostname without `.local`. Guided setup accepts letters, digits and hyphens, starting with a letter or digit. |
 | `location` | Single line, up to 100 characters | Optional room context. Guided setup requires literal, nonempty room text. |
-| `followUp` | Boolean, default `false` | Allow one hands-free follow-up on the Voice PE. Ignored for HTTP output. |
-| `output` | `voice_pe` (default) or `http` | Choose the speaker path for this device. |
+| `followUp` | Boolean, default `false` | Allow one hands-free follow-up on the Voice PE. Ignored for HTTP and MusicCast. |
+| `output` | `voice_pe` (default), `http` or `musiccast` | Choose the speaker path for this device. |
 | `externalAudio` | Object | Required for `http` and forbidden otherwise. |
 | `externalAudio.url` | Absolute HTTP(S) URL, up to 2,048 characters | Trusted receiver endpoint without embedded credentials or a fragment. Prefer HTTPS. |
 | `externalAudio.tokenEnv` | Optional environment variable name | Supplies a raw bearer token for both POST and GET. See [HTTP audio](http-audio.md). |
+| `musiccast` | Object | Required for `musiccast` and forbidden otherwise. [Setup and example](musiccast.md) |
+| `musiccast.host` | Private LAN IPv4 | Speaker address for control and audio download. |
+| `musiccast.zone` | Optional, `main` only | Main zone on a standalone speaker. |
+| `musiccast.volume` | Optional integer 1–60 | Temporary device level, limited by the speaker maximum. Omit to keep its current level. |
+| `musiccast.avTransportPort` | Integer 1–65535, default 49154 | DLNA AVTransport control port. |
 
 Guided setup also rejects duplicate hostnames and managed MAC addresses. A device can override each shared voice option directly in its entry.
 
