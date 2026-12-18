@@ -79,6 +79,10 @@ Offline tests use synthetic audio, local HTTP and SDK doubles. Keep live dispatc
 - Run `npm test` and `npm pack --dry-run`. The package test checks linked local guides and JSON syntax. Check anchors and examples against [the manifest](openclaw.plugin.json) and runtime validation.
 - Keep installed guides self-contained. Link repository-only pages through GitHub. Put development changes under [Unreleased](CHANGELOG.md#unreleased) and keep release-specific instructions accessible.
 
+### Version and archive checks
+
+Use a distinct version on the development branch after a release. Keep `package.json`, both root version fields in `package-lock.json`, the source installation example and the changelog in sync. Before publishing, move the pending notes to a dated section and check that the planned Git tag is `v` followed by the package version. Run `npm pack --dry-run` and inspect the archive built from the intended commit. Keep the published installation instructions tied to the available release until the new archive is available.
+
 ## Branches, commits, and pull requests
 
 Use an issue-linked branch such as `docs/issue-15-contribution-guidance` and focused commits referencing the issue, for example `Refs #15`. Keep unrelated cleanup separate. Use the [pull request template](.github/pull_request_template.md), real Markdown headings and actual line breaks.
