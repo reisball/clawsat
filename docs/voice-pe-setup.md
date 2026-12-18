@@ -49,6 +49,29 @@ credential files and configuration together using your protected gateway
 backup process.
 Existing environment-backed devices remain unchanged.
 
+**Local permission failures:** setup names a missing/linked state root, unsafe
+ownership or writable parent, non-private key storage, unreadable/invalid key
+record, or denied/read-only filesystem access. Use the intended profile and
+gateway OS user. Have the gateway operator inspect the existing paths before
+correcting them: `credentials/clawsat` must be a real private directory
+(mode `0700`), and its key files must be regular private files (mode `0600`),
+not links. Preserve keys and backups; do not delete the directory, run setup as
+another user, or reset the device to work around a local permission error.
+Setup does not repair ownership or permissions automatically.
+
+**Cancel or close input:** Ctrl-C and EOF cancel setup. The result states
+whether a connection was only attempted or device contact was confirmed, a
+device key request was attempted, a protected key was retained (or may have
+been created), and whether configuration was written or its commit remains
+unconfirmed. If the key cannot be read back, matched, or confirmed durable,
+its retention is reported as unconfirmed: have the gateway operator inspect
+the existing file or protected backup before retrying; do not delete or
+replace it. Cancellation before a key request
+does not send one. Cancellation during a write waits for that operation to
+settle; it cannot undo a key already sent or a configuration commit. Keep any
+retained key and use the recovery instructions below; if configuration was
+written or is uncertain, check the current device list before rerunning.
+
 **If interrupted or unverified:** check the device's identity, address, and
 whether it has already been added to the current profile. If not, rerun with
 the original MAC, ID and hostname. A normal run uses the retained key only
