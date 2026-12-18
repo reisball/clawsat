@@ -12,6 +12,7 @@ If you installed [ClawHub version 0.1.1](https://clawhub.ai/reisball/plugins/cla
 | Verify with a retained key and recover after a confirmed physical reset | Available | Available |
 | Retry a rejected first key without resetting, after fresh checks and approval | Unavailable | [`--retry-provisioning`](voice-pe-setup.md#explicitly-rejected-first-key) |
 | Owner-initiated agent setup | Unavailable | [`clawsat_setup`](agent-setup.md) |
+| Local listener for HTTP-only accounts | Required | No listener needed |
 | Local replies longer than 90 seconds | Can be cut short | Rejected before publishing a URL |
 | Missing environment key or HTTP token | Can prevent account startup | Skips that device if a usable sibling remains |
 

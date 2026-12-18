@@ -15,6 +15,18 @@ const info = { name: input.serverName, macAddress: "12:34:56:78:9a:bc",
   projectName: "Nabu Casa.Home Assistant Voice PE", projectVersion: "26.4.0", esphomeVersion: "2026.3.2",
   apiEncryptionSupported: true, apiEncryptionProvisionable: true };
 
+test("guided setup requires playback settings when adding the first local speaker to HTTP devices", () => {
+  const remote = { id: "remote", host: "192.0.2.9", serverName: "voice-remote", pskEnv: "REMOTE_KEY",
+    output: "http", externalAudio: { url: "https://receiver.invalid/play" } };
+  const cfg = { channels: { clawsat: { devices: [remote] } } };
+  assert.throws(() => planDevice(cfg, { ...input, playbackHost: undefined }), /playback IPv4/);
+  const account = planDevice(cfg, input);
+  assert.equal(account.playbackHost, input.playbackHost);
+  assert.equal(account.playbackPort, input.playbackPort);
+  assert.deepEqual(account.devices[0], remote);
+  assert.equal(account.devices[1].id, input.id);
+});
+
 test("patched SDK sends request 124 with exactly 44 canonical Base64 bytes in field 1", async (t) => {
   const transport = new MockTransport();
   pushHandshake(transport);

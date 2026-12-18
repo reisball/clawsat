@@ -4,6 +4,9 @@ import { createRequire, registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { createServer } from "node:net";
+import { once } from "node:events";
+import { startPlaybackServer } from "../src/playback.mjs";
 import test from "node:test";
 
 // A source checkout need not install OpenClaw. Use its public package exports
@@ -33,6 +36,7 @@ const hooks = registerHooks({
         }`,
         "./src/playback.mjs": `export const encodeAnnouncement = () => { throw Error('unexpected encoding') };
           export async function startPlaybackServer(options) {
+            if (globalThis.${ioKey}.bind) return globalThis.${ioKey}.bind(options);
             const item = {options, closed: false}; globalThis.${ioKey}.playback.push(item);
             return {async close() { item.closed = true; }};
           }`,
@@ -94,11 +98,12 @@ test("offline account startup via the public SDK entry", { skip: !sdkAvailable &
   const environmentSibling = envDevice("good", "192.0.2.4");
   const siblingSets = [[environmentSibling], ...(supportsManagedKeys ? [[managed, environmentSibling]] : [])];
 
-  async function start(devices, expectedIds, expectedFailures = []) {
+  const localSettings = { playbackHost: "192.0.2.100", playbackPort: 8744 };
+  async function start(devices, expectedIds, expectedFailures = [], settings = localSettings) {
     io.started = []; io.playback = [];
     const logs = [];
     const controller = new AbortController();
-    const account = { accountId: "default", enabled: true, playbackHost: "192.0.2.100", playbackPort: 8744, devices };
+    const account = { accountId: "default", enabled: true, ...settings, devices };
     const cfg = { channels: { clawsat: account } };
     assert.equal(plugin.config.isConfigured(account), true);
     // Retain a deterministic lifecycle boundary without real sockets or timers.
@@ -123,7 +128,8 @@ test("offline account startup via the public SDK entry", { skip: !sdkAvailable &
       assert.deepEqual(logs.map(({ deviceId, reason }) => ({ deviceId, reason })), expectedFailures);
       assertSanitizedDiagnostics(logs,
         [key, "secret-invalid-key", "secret\ninvalid-token", "CLAWSAT_TEST_BAD_PSK", "CLAWSAT_TEST_TOKEN"]);
-      assert.equal(io.playback.length, expectedIds.length ? 1 : 0);
+      const local = devices.some(d => expectedIds.includes(d.id) && d.output !== "http");
+      assert.equal(io.playback.length, local ? 1 : 0);
       assert.ok(io.playback.every(item => item.closed));
     } finally { controller.abort(); await outcome; delete io.onStarted; }
   }
@@ -151,6 +157,40 @@ test("offline account startup via the public SDK entry", { skip: !sdkAvailable &
     await start([{ ...envDevice("good", "192.0.2.4"), output: "http",
       externalAudio: { url: "https://receiver.invalid/play", tokenEnv: "CLAWSAT_TEST_TOKEN" } }], ["good"]);
     assert.equal(typeof io.started[0].externalAudio.play, "function");
+  });
+  const http = { ...envDevice("remote", "192.0.2.9"), output: "http",
+    externalAudio: { url: "https://receiver.invalid/play" } };
+  await t.test("HTTP-only accounts omit local settings and shut down without a listener", async () => {
+    await start([http], ["remote"], [], {});
+    assert.equal(io.started[0].playback, undefined);
+    for (const invalid of [{ playbackHost: "0.0.0.0" }, { playbackPort: 0 }]) {
+      assert.equal(plugin.config.isConfigured({ devices: [http], ...invalid }), false);
+    }
+  });
+  await t.test("mixed accounts require valid settings and share a single local listener", async () => {
+    const devices = [http, environmentSibling, { ...envDevice("two", "192.0.2.7"), output: "voice_pe" }];
+    for (const settings of [{}, { playbackPort: 8744 }, { playbackHost: "192.0.2.10" }]) {
+      assert.equal(plugin.config.isConfigured({ devices, ...settings }), false);
+    }
+    await start(devices, ["remote", "good", "two"]);
+    assert.ok(io.started[1].playback);
+    assert.equal(io.started[1].playback, io.started[2].playback);
+  });
+  await t.test("a busy local port matters only with a usable local speaker", async (t) => {
+    const busy = createServer();
+    busy.listen(0, "127.0.0.1");
+    await once(busy, "listening");
+    io.bind = startPlaybackServer;
+    t.after(() => { delete io.bind; busy.close(); });
+    const settings = { playbackHost: "127.0.0.1", playbackPort: busy.address().port };
+    await start([http], ["remote"], [], settings);
+    delete process.env.CLAWSAT_TEST_BAD_PSK;
+    await start([http, envDevice("bad", "192.0.2.3", "CLAWSAT_TEST_BAD_PSK")], ["remote"],
+      [{ deviceId: "bad", reason: "env-key-missing" }], settings);
+    assert.equal(io.started[0].playback, undefined);
+    const account = { enabled: true, ...settings, devices: [http, environmentSibling] };
+    await assert.rejects(plugin.gateway.startAccount({ accountId: "default", account,
+      cfg: { channels: { clawsat: account } }, abortSignal: AbortSignal.timeout(2000) }), { code: "EADDRINUSE" });
   });
   await t.test("no usable credentials fails before opening playback", async () => {
     delete process.env.CLAWSAT_TEST_BAD_PSK; delete process.env.CLAWSAT_TEST_TOKEN;

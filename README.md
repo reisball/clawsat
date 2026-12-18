@@ -36,7 +36,7 @@
 - A [Home Assistant Voice Preview Edition](https://www.home-assistant.io/voice-pe/) on a trusted LAN. This is the verified device. Other satellites are untested.
 - An OpenClaw Gateway with plugin API 2026.11.10 or later, a configured agent, speech-to-text, text-to-speech and `ffmpeg` on its PATH.
 - A Node.js version supported by your Gateway. OpenClaw 2026.11.10 and 2026.12.3 require Node 24.16+ within the 24.x line or 26.1+. [Check your version](docs/setup.md#1-prepare-the-gateway).
-- A Gateway LAN IPv4 address and free playback port. The Voice PE needs direct access to that port for local playback.
+- For Voice PE playback, a Gateway LAN IPv4 address and free port reachable directly by the satellite. The [HTTP-only option](docs/http-audio.md#clawsat-configuration) in the development build needs no local listener.
 
 <a name="installation"></a>
 
