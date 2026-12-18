@@ -84,14 +84,16 @@ function openClient(makeClient, input, psk) {
   });
 }
 
-async function verified(makeClient, input, psk, pause, signal) {
+async function verified(makeClient, input, psk, pause, signal, connectionProgress) {
   for (let attempt = 0; attempt < 3; attempt++) {
     signal?.throwIfAborted();
     if (attempt) await pause(500 * attempt);
     signal?.throwIfAborted();
     const client = openClient(makeClient, input, psk);
     try {
+      connectionProgress(false);
       await client.connect({ signal: AbortSignal.timeout(TIMEOUT) });
+      connectionProgress(true);
       identify(client, input, true);
       return true;
     } catch (error) {
@@ -114,6 +116,12 @@ export async function onboardVoicePe(input, {
   // Cancel only at settled boundaries, never race a key/config write against
   // the signal. Report attempts before awaiting so failures remain conservative.
   const checkpoint = () => signal?.throwIfAborted();
+  let contacted = false, keyRequestAttempted = false;
+  const connectionProgress = (confirmed) => {
+    contacted ||= confirmed;
+    // Keep confirmed contact across retries, and never hide an attempted key write.
+    if (!keyRequestAttempted) onProgress({ device: contacted ? "contacted" : "attempted" });
+  };
   checkpoint();
   if (retryAfterReset && retryProvisioning) {
     throw new SetupError("Choose either provisioning recovery or reset recovery, not both. No request was sent.");
@@ -128,13 +136,15 @@ export async function onboardVoicePe(input, {
   let key = retained?.key;
   let outcome;
   async function checkRetainedKey() {
+    onProgress({ key: "unconfirmed" });
     try {
       const current = await loadKey(input.mac);
       if (current?.key !== key || current.id !== input.id || current.serverName !== input.serverName) throw new Error();
       await ensureKeyDurable(input.mac);
-    } catch {
-      throw new SetupError("The retained key could not be matched and confirmed durable. No key was sent. " + recovery);
+    } catch (cause) {
+      throw new SetupError("The retained key could not be matched and confirmed durable. No key was sent. " + recovery, { cause });
     }
+    onProgress({ key: "retained" });
   }
   if (retained) {
     if (!validPsk(key) || retained.id !== input.id || retained.serverName !== input.serverName) {
@@ -160,9 +170,10 @@ export async function onboardVoicePe(input, {
     const bootstrapPsk = mode === "modern" ? ZERO_PSK : null;
     async function probe(client) {
       checkpoint();
-      onProgress({ device: "contacted" });
+      connectionProgress(false);
       try { await client.connect({ signal: AbortSignal.timeout(TIMEOUT) }); }
       catch { throw new SetupError("Could not connect in the selected mode. No fallback or key write was attempted."); }
+      connectionProgress(true);
       const info = identify(client, input, mode === "modern");
       if (mode === "modern" ? info.apiEncryptionProvisionable !== true
         : info.projectVersion !== "26.4.0" || info.esphomeVersion !== "2026.3.2" || info.apiEncryptionSupported !== true) {
@@ -194,14 +205,17 @@ export async function onboardVoicePe(input, {
         catch (cause) { throw new SetupError("Could not durably create the protected key without replacing a file. No request was sent; inspect the protected key before rerunning.", { cause }); }
         onProgress({ key: "retained" });
         checkpoint();
+        onProgress({ key: "unconfirmed" });
         try {
           const saved = await loadKey(input.mac);
           if (saved?.key !== key || saved.id !== input.id || saved.serverName !== input.serverName) throw new Error();
-        } catch {
-          throw new SetupError("The saved key could not be read back and matched. No key was sent. " + recovery);
+        } catch (cause) {
+          throw new SetupError("The saved key could not be read back and matched. No key was sent. " + recovery, { cause });
         }
+        onProgress({ key: "retained" });
       }
       checkpoint();
+      keyRequestAttempted = true;
       onProgress({ device: "key-uncertain" });
       try {
         outcome = await client.setNoiseEncryptionKey(key, { timeoutMs: 5_000 }) === true ? "acknowledged" : "rejected";
@@ -219,8 +233,7 @@ export async function onboardVoicePe(input, {
   if (retry && outcome === "unknown") {
     throw new SetupError("The " + (retryAfterReset ? "reset" : "provisioning") + " retry write outcome is unknown. Configuration is unchanged and the protected key was retained. " + recovery);
   }
-  onProgress({ device: outcome === "retained" ? "contacted" : "key-" + outcome });
-  if (!await verified(makeClient, input, key, pause, signal)) {
+  if (!await verified(makeClient, input, key, pause, signal, connectionProgress)) {
     const message = outcome === "acknowledged" ? "The device acknowledged the key, but fresh encrypted verification failed."
       : outcome === "unknown" ? "The write outcome is unknown and fresh encrypted verification failed."
         : "Fresh encrypted verification with the retained key failed.";

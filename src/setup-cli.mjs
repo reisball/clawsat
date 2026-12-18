@@ -45,10 +45,12 @@ async function runSetup(retryAfterReset, retryProvisioning) {
   const outcome = () => [
     progress.key === "retained" ? "The protected key was retained; do not delete or replace it."
       : progress.key === "uncertain" ? "A protected key file may have been created; do not delete or replace it."
-        : "No protected key was created by this run.",
+        : progress.key === "unconfirmed" ? "The protected key's retention could not be confirmed; have the gateway operator inspect the existing file or protected backup before retrying. Do not delete or replace it."
+          : "No protected key was created by this run.",
     progress.device.startsWith("key-") ? "A device key request was attempted; do not assume the device is unpaired."
       : progress.device === "contacted" ? "The device was contacted, but no device key request was sent."
-        : "No device was contacted.",
+        : progress.device === "attempted" ? "A connection was attempted, but contact was not confirmed. No device key request was sent."
+          : "No device was contacted.",
     progress.config === "written" ? "Configuration was written; check the current device list before rerunning."
       : progress.config === "uncertain" ? "The configuration commit was not confirmed; check the current device list before rerunning."
         : "No configuration was written by this run.",

@@ -267,6 +267,135 @@ test("wrapped saveKey permission causes remain specific and preserve uncertain k
   }
   process.exitCode = 0;
 });
+// Exercise the real onboarding state machine through the CLI; only I/O is doubled.
+function keyCheckCli(scenario) {
+  const cli = cliFixture("legacy", true);
+  const flags = scenario === "provisioning" ? {retryProvisioning: true}
+    : scenario === "reset" ? {retryAfterReset: true} : {};
+  cli.ask = prompt => {
+    if (prompt.includes("to proceed")) {
+      const prefix = flags.retryProvisioning ? "RETRY PROVISIONING "
+        : flags.retryAfterReset ? "RESET CONFIRMED " : "";
+      return prefix + (scenario === "resume" ? "VERIFY" : "SEND PLAINTEXT") + " 123456789abc";
+    }
+    return ["192.168.3.20", "voice-fixture", "123456789abc", "kitchen", "Kitchen", "2"][cli.answerIndex = (cli.answerIndex ?? -1) + 1];
+  };
+  let record = scenario === "initial" ? undefined
+    : {key: Buffer.alloc(32, 27).toString("base64"), id: "kitchen", serverName: "voice-fixture"};
+  let reads = 0;
+  cli.store.loadKey = async () => ++reads === 1 ? record : cli.readBack(record);
+  cli.store.saveKey = async (_mac, value) => { cli.events.push("save"); record = value; };
+  cli.readBack = async value => value;
+  cli.runScenario = () => cli.run(flags);
+  return cli;
+}
+
+test("failed or mismatched second key read never claims confirmed retention, including interruption", async t => {
+  t.after(() => { process.exitCode = 0; });
+  for (const scenario of ["initial", "resume", "provisioning", "reset"]) {
+    for (const failure of ["missing", "mismatch"]) {
+      for (const interrupted of [false, true]) {
+        await t.test([scenario, failure, interrupted ? "interrupted" : "settled"].join(" "), async () => {
+          const cli = keyCheckCli(scenario);
+          cli.readBack = async value => {
+            if (interrupted) cli.interrupt("interrupt");
+            return failure === "missing" ? undefined : {...value, id: "other"};
+          };
+          await cli.runScenario();
+          const message = cli.errors.join("");
+          assert.match(message, /protected key.*could not be confirmed/);
+          assert.doesNotMatch(message, /protected key was retained|No protected key was created/);
+          if (interrupted) assert.match(message, /Setup cancelled/);
+          assert.equal(cli.events.includes("send"), false);
+          assert.equal(cli.events.includes("append"), false);
+          assert.equal(process.exitCode, 1);
+        });
+      }
+    }
+  }
+});
+
+test("refused bootstrap and retained verification report attempted rather than confirmed contact", async t => {
+  t.after(() => { process.exitCode = 0; });
+  for (const scenario of ["initial", "resume", "provisioning", "reset"]) {
+    await t.test(scenario, async () => {
+      const cli = keyCheckCli(scenario);
+      cli.makeClient = () => ({
+        connect: async () => { throw Object.assign(Error("sensitive address"), {code: "ECONNREFUSED"}); },
+        disconnect() {},
+      });
+      // Production backoff remains intact; three refused verification attempts are bounded.
+      await cli.runScenario();
+      const message = cli.errors.join("");
+      assert.match(message, /connection was attempted, but contact was not confirmed/);
+      assert.doesNotMatch(message, /device was contacted|sensitive address/);
+      assert.equal(cli.events.includes("send"), false);
+      assert.equal(cli.events.includes("append"), false);
+    });
+  }
+});
+
+test("successful first probe remains confirmed contact when the second probe refuses", async () => {
+  const cli = keyCheckCli("initial");
+  const makeClient = cli.makeClient;
+  let clients = 0;
+  cli.makeClient = options => {
+    const client = makeClient(options);
+    if (++clients === 2) client.connect = async () => { throw Error("refused"); };
+    return client;
+  };
+  await cli.runScenario();
+  assert.match(cli.errors.join(""), /device was contacted, but no device key request was sent/);
+  assert.equal(cli.events.includes("send"), false);
+  process.exitCode = 0;
+});
+
+test("retained verification reports confirmed contact only after a successful connection", async () => {
+  const cli = keyCheckCli("resume");
+  cli.makeClient = () => ({
+    isEncrypted: true,
+    connect: async () => {},
+    disconnect() {},
+    deviceInfo: () => ({name: "voice-fixture", macAddress: "123456789abc",
+      projectName: "Nabu Casa.Home Assistant Voice PE"}),
+    capabilities: () => ({voiceAssistant: {apiAudio: true}}),
+  });
+  cli.onAppend = () => { throw Error("sensitive config path"); };
+  await cli.runScenario();
+  const message = cli.errors.join("");
+  assert.match(message, /device was contacted, but no device key request was sent/);
+  assert.match(message, /configuration commit was not confirmed/);
+  assert.doesNotMatch(message, /contact was not confirmed|sensitive config path/);
+  assert.equal(cli.events.includes("send"), false);
+  process.exitCode = 0;
+});
+
+test("second-read and durability errors preserve actionable wrapped causes", async t => {
+  t.after(() => { process.exitCode = 0; });
+  const {ManagedKeyError} = await import(mocksUrl("./managed-key.mjs"));
+  for (const scenario of ["initial", "resume", "provisioning", "reset"]) {
+    for (const boundary of ["read", "durability"]) {
+      if (scenario === "initial" && boundary === "durability") continue;
+      for (const category of ["EACCES", "unreadable"]) {
+        await t.test([scenario, boundary, category].join(" "), async () => {
+          const cli = keyCheckCli(scenario);
+          const cause = category === "EACCES"
+            ? Object.assign(Error("sensitive path"), {code: category}) : new ManagedKeyError(category);
+          if (boundary === "read") cli.readBack = async () => { throw cause; };
+          else cli.store.ensureKeyDurable = async () => { throw cause; };
+          await cli.runScenario();
+          const message = cli.errors.join("");
+          assert.match(message, category === "EACCES"
+            ? /permissions or read-only filesystem/ : /protected ClawSat key cannot be read/);
+          assert.match(message, /protected key.*could not be confirmed/);
+          assert.doesNotMatch(message, /protected key was retained|sensitive path/);
+          assert.equal(cli.events.includes("send"), false);
+          assert.equal(cli.events.includes("append"), false);
+        });
+      }
+    }
+  }
+});
 function mocksUrl(specifier) { return "data:text/javascript," + encodeURIComponent(mocks[specifier]); }
 
 test("real group-readable credential directory is actionable and unchanged without device contact",

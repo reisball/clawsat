@@ -60,9 +60,13 @@ another user, or reset the device to work around a local permission error.
 Setup does not repair ownership or permissions automatically.
 
 **Cancel or close input:** Ctrl-C and EOF cancel setup. The result states
-whether a device was contacted, a device key request was attempted, a protected
-key was retained (or may have been created), and whether configuration was
-written or its commit remains unconfirmed. Cancellation before a key request
+whether a connection was only attempted or device contact was confirmed, a
+device key request was attempted, a protected key was retained (or may have
+been created), and whether configuration was written or its commit remains
+unconfirmed. If the key cannot be read back, matched, or confirmed durable,
+its retention is reported as unconfirmed: have the gateway operator inspect
+the existing file or protected backup before retrying; do not delete or
+replace it. Cancellation before a key request
 does not send one. Cancellation during a write waits for that operation to
 settle; it cannot undo a key already sent or a configuration commit. Keep any
 retained key and use the recovery instructions below; if configuration was
