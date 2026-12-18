@@ -2,7 +2,11 @@
 
 ## Unreleased
 
-The next release targets `v0.2.0`. A source build produces `reisball-clawsat-0.2.0.tgz`. For the published release, see the [v0.1.1 guides](https://github.com/reisball/clawsat/tree/v0.1.1/docs).
+No changes yet.
+
+## 0.2.0 — 2026-12-18
+
+Agent-guided satellite setup, per-device Yamaha MusicCast playback and reliability improvements. The release archive is `reisball-clawsat-0.2.0.tgz` and its source tag is `v0.2.0`.
 
 ### Added
 

@@ -35,7 +35,7 @@ Use `npm pack` to build a local installable archive. Inspect the contents before
 
 ## Tests and compatibility
 
-Use OpenClaw's supported plugin SDK interfaces for routing, STT, dispatch and TTS. The [package](package.json) declares plugin API 2026.11.10 or later and records 2026.12.3 as the build version. Record the exact versions you test and any gaps.
+Use OpenClaw's supported plugin SDK interfaces for routing, STT, dispatch and TTS. The [package](package.json) declares plugin API 2026.11.10 or later and records 2026.12.13 as the build version. Record the exact versions you test and any gaps.
 
 `npm test` runs Node's test runner. Add focused regression cases for the affected failure, cancellation, reconnect, routing or credential paths. Include the following optional checks when an appropriate local OpenClaw package is available.
 
