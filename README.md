@@ -10,6 +10,7 @@ No Home Assistant server, separate relay, or firmware change is required.
 - [Voice and recording options](docs/voice-and-recording.md) — customize prompts, room context, and recording sensitivity.
 - [HTTP audio playback](docs/http-audio.md) — configure an external audio receiver.
 - [Diagnostics and validation](docs/diagnostics.md) — check gateway logs, playback, and tests.
+- [Contributing](CONTRIBUTING.md) — report issues, develop, and validate changes.
 
 ## Compatible devices
 
