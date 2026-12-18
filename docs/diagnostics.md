@@ -41,6 +41,49 @@ fails with `No usable ClawSat device credentials` before opening playback.
 Structural account configuration errors and unexpected programming errors still
 fail startup rather than being treated as credential failures.
 
+## Safe connection failure reasons
+
+`device.connect_failed` includes a fixed `reason` for failures thrown while
+connecting or requesting the Assist subscription. The existing `deviceId`
+identifies the configured satellite; voice-turn correlation remains unchanged.
+Only the reason below is logged, never exception messages, stacks, upstream
+codes, cause objects, keys, server names or device addresses.
+
+- `connection-refused`: TCP connection refused.
+- `connection-timeout`: SDK connection/handshake bound or TCP timeout.
+- `connection-unreachable`: host or network unreachable.
+- `name-resolution-failed`: hostname lookup failed or temporarily unavailable.
+- `noise-auth-failed`: Noise authentication failed or the SDK rejected the
+  encrypted handshake as a key/authentication failure. This does not prove a
+  wrong PSK rather than a rejected or tampered reply.
+- `hostname-mismatch`: Noise server name differs from the configured identity.
+- `encryption-key-invalid`: SDK reports an invalid encryption key.
+- `encryption-required`: encryption/key is required, or an unencrypted
+  connection was refused locally.
+- `unsupported-protocol`: unsupported Noise token or API major version.
+- `unsupported-capability`: required capability is unavailable.
+- `unknown`: no supported, unambiguous public classification is exposed.
+
+Classification uses the pinned `esphome-client@2.1.0` public error types and
+documented tags plus known Node TCP/DNS error codes, not message matching.
+The SDK's `ConnectionRefusedError` also wraps other socket failures, so that
+class alone is not treated as proof of TCP refusal. SDK connection wrappers
+retain their causes; Node multi-address aggregate causes are classified only
+when their members agree. Unknown, mixed, cyclic or excessive cause structures
+fall back to `unknown`. Peer closure or a generic handshake rejection does not
+imply an authentication failure.
+
+`device.refused` retains `outcome: "encrypted-api-audio-required"` and adds
+`reason: "encryption-required"` or `"unsupported-capability"` for its local
+gate. Reasons change diagnostics only, not encryption, pairing or retry policy.
+Shutdown cancellation produces no failure event.
+
+A remote Assist ownership refusal has no public error/acknowledgement in the
+stock protocol: it cannot be classified from silence. An SDK
+`UnsupportedCapabilityError` can be classified if exposed by a wrapper, but
+the pinned SDK does not currently throw it from subscription. A successful
+subscription call still means only that the request was sent.
+
 ## Connection is not Assist ownership
 
 A `device.connected` event means the Noise connection is established and the
