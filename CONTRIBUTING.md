@@ -1,32 +1,25 @@
 # Contributing to ClawSat
 
-ClawSat is a JavaScript ES-module channel plugin connecting ESPHome voice
-satellites directly to OpenClaw. It is not a firmware project or a Home Assistant
-integration. The verified device is the Home Assistant Voice Preview Edition
-with stock ESPHome firmware; other devices are unverified. Read the
-[README](README.md) and [setup guide](docs/voice-pe-setup.md) for supported pairing
-modes, platform limits, and network requirements.
+ClawSat is a JavaScript ES-module channel plugin for OpenClaw. It uses the ESPHome Native API on stock firmware. The verified device is the Home Assistant Voice Preview Edition. Start with the [README](README.md), [documentation index](docs/README.md) and [turn lifecycle](docs/turn-lifecycle.md).
 
 ## Issues
 
-Use the repository's [issue templates](https://github.com/reisball/clawsat/issues/new/choose)
-for defects, investigations, and feature requests. Include:
+Check for duplicates and keep each report focused. Use the [issue templates](https://github.com/reisball/clawsat/issues/new/choose). Discuss substantial changes before implementation.
 
-- The problem or requested behavior, expected versus actual results, and impact.
-- Reproduction steps or a minimal example, with sanitized evidence. State when
-  something is intermittent or has not been reproduced.
-- Relevant ClawSat, OpenClaw, Node.js, OS, device and firmware versions, plus the
-  configured output mode when relevant.
-- Acceptance criteria: observable results that would resolve the issue.
+| Type | Include |
+| --- | --- |
+| Reproduced defect | Expected and observed behavior, impact, minimal steps, versions, sanitized evidence and acceptance criteria |
+| Investigation | Observations, frequency, what remains unverified and a way to narrow down the cause |
+| Feature | Use case, proposed behavior, alternatives, acceptance criteria and an offline or hardware validation plan |
+| Documentation | Page, affected version, what a reader would do and the corrected steps |
 
-Distinguish a verified defect from an investigation request. Separate observations
-from suspected causes; a failed test or missing reply alone does not establish
-which component failed. Check existing issues and upstream documentation before
-opening a duplicate or proposing a workaround.
+Include ClawSat commit or version, OpenClaw, Node.js, OS, output mode and relevant device and firmware versions. Check upstream documentation before proposing a workaround. A failed test or a missing reply alone cannot identify the failing component.
 
 ## Local development
 
-Use Node.js **22.20 or later** and npm. From a repository checkout:
+Use npm, FFmpeg and Node.js. The standalone plugin declares Node.js 22.20 or newer. When testing with OpenClaw, use a runtime supported by that host too. For OpenClaw 2026.11.10 and 2026.12.3, use Node 24.16+ within 24.x or 26.1+. [Check a different version](docs/setup.md#1-prepare-the-gateway).
+
+Run the full suite in a POSIX environment. Linux under WSL is an option on Windows. The native Windows suite has [known platform-specific failures](https://github.com/reisball/clawsat/issues/35) involving CLI prompts, filesystem modes and HTTP buffering. Keep tests for manual environment credentials and rejection of guided Windows setup.
 
 ```sh
 npm ci
@@ -34,69 +27,49 @@ npm test
 npm pack --dry-run
 ```
 
-`npm ci` installs the locked dependencies and runs `prepare`. Both `pretest` and
-`prepack` also run `scripts/prepare-onboarding-sdk.mjs`. It generates the private,
-version-checked onboarding SDK under ignored `dist/onboarding-sdk/` from the
-pinned `esphome-client` dependency. Do not edit that generated directory or the
-installed dependency; change the preparation script and its regression tests
-when an SDK correction is needed.
+`npm ci` installs the locked dependency and runs `prepare`. Both `pretest` and `prepack` regenerate the private onboarding SDK under `dist/onboarding-sdk/`. To rebuild it explicitly, use `npm run prepare`. No separate compile, lint or type-check script is defined.
 
-There is no separate compile, lint, or type-check script. To regenerate the SDK
-explicitly, use `npm run prepare`. To create the installable archive, use
-`npm pack`; inspect its contents before installing it on a test gateway. The
-package is currently marked private; preparing an archive is not publication.
-Generated archives, `dist/`, and `node_modules/` must not be committed.
+The [preparation script](scripts/prepare-onboarding-sdk.mjs) checks the pinned `esphome-client` version and expected source before applying onboarding corrections. Change the script and regression tests together. Never edit generated output or the installed dependency. The running Native API client uses the regular dependency. Review both paths when updating it.
+
+Use `npm pack` to build a local installable archive. Inspect the contents before installing it on a test Gateway. Packaging a private project does not publish it. Do not commit generated archives, `dist/` or `node_modules/`.
 
 ## Tests and compatibility
 
-`npm test` runs the Node.js test runner over `test/*.test.mjs`. Add focused
-regression tests for changed behavior, including relevant failure, cancellation,
-reconnect, routing, and credential-handling paths. Documentation-only changes
-need accurate commands, valid links, and a check for stale examples.
+Use OpenClaw's supported plugin SDK interfaces for routing, STT, dispatch and TTS. The [package](package.json) declares plugin API 2026.11.10 or later and records 2026.12.3 as the build version. Record the exact versions you test and any gaps.
 
-The automated suite uses fixtures and SDK doubles, including local HTTP tests;
-it does not prove a live OpenClaw dispatch, firmware compatibility, or audible
-speaker playback. Report offline tests separately from live gateway and hardware
-checks. For hardware changes, record the tested versions and output mode, whether
-the first reply and follow-up were actually heard, and relevant failure and
-reconnect behavior. Mark untested behavior explicitly. See
-[Diagnostics and validation](docs/diagnostics.md).
+`npm test` runs Node's test runner. Add focused regression cases for the affected failure, cancellation, reconnect, routing or credential paths. Include the following optional checks when an appropriate local OpenClaw package is available.
 
-Use OpenClaw's supported plugin SDK interfaces for routing, STT, dispatch, and
-TTS rather than parallel implementations. The current manifest declares
-`pluginApi >=2026.11.10` and records build version `2026.12.3`; these declarations
-are not evidence that every host version was tested. For SDK or dependency
-changes, identify the affected interfaces and versions, add regression coverage,
-and state the exact versions actually checked and any remaining compatibility
-gaps. Runtime audio conversion requires `ffmpeg`; live checks also need an
-appropriately configured gateway with STT/TTS and an authorized test device.
-Do not reset, re-pair, deploy to, or otherwise alter someone's device merely to
-validate a contribution without their agreement.
+| Environment variable | Coverage |
+| --- | --- |
+| `OPENCLAW_TEST_SDK_ROOT` | Path to an OpenClaw package directory. The account-start test uses its public registration and routing with device and playback doubles. It also runs if the package resolves normally. |
+| `CLAWSAT_OPENCLAW_ARTIFACTS` | JSON array of absolute paths to OpenClaw package directories. The agent test inspects version-specific bundled registrar, approval and rendering code. Use the checked 2026.12.13 layout for this fixture. |
+
+For a local 2026.12.13 package, replace both paths in this POSIX shell example.
+
+```sh
+OPENCLAW_TEST_SDK_ROOT=/path/to/node_modules/openclaw \
+CLAWSAT_OPENCLAW_ARTIFACTS='["/path/to/node_modules/openclaw"]' \
+npm test
+```
+
+Without the corresponding package or artifact list, these tests can skip. A change to a bundled source layout may require updating the artifact fixture. Isolated registration does not exercise a live approval.
+
+Offline tests use synthetic audio, local HTTP and SDK doubles. Keep live dispatch, firmware compatibility and audibility separate. For authorized hardware tests, record versions, output mode, whether the first reply and follow-up were heard, failure behavior and reconnect results. [Use the validation checklist](docs/diagnostics.md#automated-tests-and-hardware-checks). Never reset, re-pair, deploy to or modify someone else's device without agreement.
+
+### Documentation checks
+
+- Add each guide to [the index](docs/README.md) and the `files` list in [package.json](package.json). Preserve existing heading links and CLI recovery bookmarks.
+- Run `npm test` and `npm pack --dry-run`. The package test checks linked local guides and JSON syntax. Check anchors and examples against [the manifest](openclaw.plugin.json) and runtime validation.
+- Keep installed guides self-contained. Link repository-only pages through GitHub. Put development changes under [Unreleased](CHANGELOG.md#unreleased) and keep release-specific instructions accessible.
 
 ## Branches, commits, and pull requests
 
-Discuss substantial changes in an issue before implementation. Use an
-issue-linked branch such as `docs/issue-15-contribution-guidance`, focused commits
-that reference the issue (for example, `Refs #15`), and a pull request scoped to
-that issue. Keep unrelated cleanup separate.
+Use an issue-linked branch such as `docs/issue-15-contribution-guidance` and focused commits referencing the issue, for example `Refs #15`. Keep unrelated cleanup separate. Use the [pull request template](.github/pull_request_template.md), real Markdown headings and actual line breaks.
 
-Use real Markdown headings, lists, fenced code blocks, and checklists in issue
-and PR bodies, not literal escape sequences in place of line breaks. Explain
-what changed and why, link the issue, list the commands and results of checks,
-and disclose unverified behavior. Update
-relevant setup, configuration, diagnostics, or other documentation when behavior
-changes. Use the repository-local PR template and mark non-applicable checks as
-such; do not claim tests or hardware acceptance that were not performed.
+Explain the change and rationale, link the issue, update affected guides, list exact commands and results, and disclose unverified behavior. Mark non-applicable checks explicitly. Separate offline results from any live Gateway or hardware checks.
 
 ## Sensitive data
 
-Never commit or paste ESPHome Noise keys, bearer tokens, passwords, credential
-files, protected environment values, recordings, or real voice transcripts into
-issues, PRs, logs, or test fixtures. Keep credentials in protected storage and
-refer to environment-variable names or credential identifiers in examples.
-Use synthetic audio and text, example addresses such as `192.0.2.20`, and fictitious
-device identifiers. Sanitize device addresses, MACs, hostnames, room names,
-playback URLs, and other identifying or private data before sharing evidence.
-Keep enough non-sensitive context to reproduce the result. If a secret is
-exposed, revoke or rotate it and notify the repository maintainer privately;
-redacting the latest message or commit alone is not sufficient.
+Keep Noise keys, tokens, passwords, credential files, protected environment values, recordings and real transcripts out of Git, logs, tests, issues and pull requests. Use synthetic text and audio, example addresses such as `192.0.2.20` and fictitious device identifiers.
+
+Remove device addresses, MACs, hostnames, rooms, playback URLs and identifying data from shared evidence. Preserve enough detail for reproduction. If a secret is exposed, revoke or rotate it and notify the maintainer privately. Editing the latest message or commit alone cannot remove all copies.

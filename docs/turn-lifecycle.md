@@ -1,47 +1,39 @@
 # Turn cancellation and cleanup
 
-A cancelled, timed-out, or disconnected turn stops the Assist protocol immediately.
-Cancellation is not the same as resource cleanup: the connection still owns its
-processing promise until transcription, agent dispatch, synthesis, encoding, and
-any external HTTP output have actually settled. Disconnect and channel shutdown
-join that work before reconnecting or returning. Detach publishes the shared drain
-before invoking synchronous abort or diagnostic callbacks; reentrant detach calls
-join the same work. Diagnostic exceptions cannot interrupt turn teardown. This
-includes earlier cancelled turns that are no longer the current Assist turn.
-Late local results cannot publish or start playback; late failures are observed
-rather than left as unhandled rejections.
+[Documentation](README.md) · [Diagnostics](diagnostics.md)
+
+A voice turn begins when the satellite requests audio capture. The protocol can end while an earlier provider call is still finishing. This distinction explains why a cancelled question can disappear immediately but a reconnect can take longer.
+
+## Follow one turn
+
+1. **Connect.** The Gateway resolves a distinct route per configured device. Each device has its own encrypted Native API connection, Assist subscription and retry delay.
+2. **Capture.** One request is active per connection. Duplicate starts during an active turn are ignored. ClawSat receives PCM frames in wire order and stops at [the recording limits](voice-and-recording.md#tune-the-microphone).
+3. **Transcribe and reply.** A temporary WAV goes to OpenClaw STT. Empty input stops before dispatch. The agent receives the transcript in the configured session. Only final reply text goes to TTS. Empty replies produce no audio.
+4. **Deliver.** Local playback publishes an in-memory WAV and sends its URL to the Voice PE. A new accepted start revokes the previous clip. [HTTP output](http-audio.md) sends one POST and follows the receiver's job status.
+5. **Finish.** ClawSat logs `turn.ended` with the turn ID and outcome. Local `sent` means the URL was issued. A listener must check actual sound.
 
 ## Cancellation boundaries
 
-- Transcription uses the SDK execution `signal` and `assertCurrent` hooks, with
-  the existing 30-second transcription timeout. Temporary input is removed after
-  transcription settles, not while a provider might still be reading it.
-- Agent dispatch uses `replyOptions.abortSignal` and `assertAuthority`.
-- Buffered `synthesizeSpeech` has provider timeout configuration but no caller
-  AbortSignal parameter in the inspected SDK contract. ClawSat does not invent
-  one or race away from the synthesis promise. It waits for real settlement and
-  discards the result if cancellation happened meanwhile.
-- Local encoding passes the signal to the encoder, kills ffmpeg on abort, and
-  waits for process close. The existing encoding limit is 15 seconds.
-- HTTP output passes cancellation through encoding and requests. It retains its
-  separate 90-second total budget and 10-second per-request budget; the voice
-  response timer is intentionally replaced when HTTP output starts. No replay or
-  local fallback is attempted after an uncertain HTTP outcome. Draining local
-  encoding and requests does not cancel an already accepted job on the external
-  service: that job (and its playback) may continue despite local abort. Local
-  settlement is not evidence that remote playback stopped.
+Once capture finishes, a 90-second response timer covers normal processing. HTTP output replaces that timer with its own budget when delivery begins.
 
-Cleanup adds no fixed grace period or arbitrary sleep. Cooperative work can drain
-immediately; non-cancellable work remains dependent on the SDK/provider's actual
-settlement and configured timeouts. In particular, a provider that never settles
-and ignores its timeout can block reconnect or shutdown. ClawSat cannot promise
-both a hard shutdown deadline and complete cleanup of such work through the
-current SDK. A timeout race alone would only hide the work, not cancel it.
+| Stage | What happens on cancellation |
+| --- | --- |
+| Transcription | OpenClaw gets `signal` and `assertCurrent` plus a 30-second transcription timeout. ClawSat removes the temporary file once the provider settles. |
+| Agent dispatch | `replyOptions.abortSignal` and `assertAuthority` propagate cancellation. Late text cannot trigger synthesis. |
+| Buffered synthesis | The inspected `synthesizeSpeech` interface has provider timeouts and no caller abort signal. ClawSat waits for settlement and discards late audio. |
+| Local conversion | Abort terminates FFmpeg and waits for process close. The encoder has a 15-second limit. |
+| HTTP conversion and requests | A shared 90-second budget covers the whole output and each request has a 10-second budget. Aborting local work may leave a remote job playing. There is no replay or speaker fallback. |
+
+## Disconnect and shutdown
+
+Cancellation, timeout or disconnect ends the active protocol turn immediately. ClawSat retains the processing promise for every unfinished turn, including previously cancelled turns. It observes late failures and prevents stale results from publishing local audio.
+
+On detach the connection stops accepting input and exposes one shared promise for cleanup before invoking abort handlers or diagnostics. A callback that triggers another detach waits on the same work. Diagnostic exceptions cannot interrupt cleanup. Reconnect waits for the old connection's work to finish. Account shutdown also closes the playback server.
+
+There is no fixed grace period. A provider that ignores its timeout and never settles can block reconnect or shutdown. Check provider timeouts when the delay exceeds the [normal reconnect schedule](diagnostics.md#reconnect-timing).
 
 ## Offline regression coverage
 
-`node --unhandled-rejections=strict --test` covers deliberately pending STT, agent,
-TTS, encoding, and HTTP fixtures, late success/rejection, timeout/cancel/disconnect/
-shutdown, multiple old turns, reentrant detach, temporary-file cleanup, and
-reconnect ordering. Local ffmpeg and loopback HTTP tests exercise transport aborts
-and request budgets. No satellite or external voice service is needed.
+After `npm ci`, run `node --unhandled-rejections=strict --test`. Fixtures hold transcription, dispatch, synthesis, encoding and HTTP output open while testing cancellation, timeouts, disconnect and shutdown. Tests also cover late failures, multiple old turns, reentrant cleanup, temporary files and reconnect ordering. FFmpeg and loopback HTTP checks exercise aborts and time limits without a satellite.
+
+[Developer checks](https://github.com/reisball/clawsat/blob/main/CONTRIBUTING.md) · [Hardware checks](diagnostics.md#automated-tests-and-hardware-checks)

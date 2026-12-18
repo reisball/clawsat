@@ -1,100 +1,61 @@
 # Agent-guided Voice PE setup
 
-An OpenClaw owner can invoke setup for a Wi-Fi-connected Voice PE without a terminal using
-the bundled skill and `clawsat_setup`. Linux/macOS gateways use the same protected
-key store and pairing core as the [interactive setup](voice-pe-setup.md).
-The tool caller must be an owner. Native approval resolvers follow OpenClaw's
-approval policy: command-authorized chat participants, configured plugin approvers
-or an operator approval client may resolve a request. This is not a guarantee
-that the resolver is the invoking owner. Prefer an owner DM for setup.
-Wi-Fi enrollment still happens through Improv on the existing LAN; this tool
-does not configure Wi-Fi, add a WLAN or use another ESPHome client.
+[Documentation](README.md) · [Terminal setup](voice-pe-setup.md) · [Release differences](migration.md)
+
+An OpenClaw owner can ask an agent to add a Wi-Fi-connected Voice PE using the bundled skill and `clawsat_setup`. This path requires the development build on Linux or macOS. It shares the terminal setup's [protected key store](voice-pe-setup.md#protected-key-storage) and pairing checks.
+
+Use a private owner conversation. Only an owner can invoke setup. OpenClaw's native approval policy determines who can resolve the prompt. That may include command-authorized chat participants, configured plugin approvers or an operator approval client. The person approving may differ from the requester.
 
 ## Sequence
 
-1. Join the new/reset Voice PE to Wi-Fi and give the agent its LAN IPv4.
-2. The agent calls `inspect` with that IP. This is read-only: it reports name,
-   MAC, bounded firmware version tokens and supported mode, without creating or
-   sending a key. Unsafe/non-version firmware fields are omitted.
-   Modern zero-PSK Noise is tried first. Only an explicit plaintext protocol
-   indicator permits a separate read-only legacy inspection; timeouts and
-   ambiguous failures stop. Key writes never downgrade.
-3. The agent explains the discovered target and mode. Name and MAC are
-   **device reports, not independently trusted identity**. Physically identify
-   the Voice PE and trust the LAN before proceeding.
-4. Tell the agent the room and any missing gateway LAN playback address/port.
-   Existing playback settings are reused; the default port is 8744.
-   Room names must be literal text; configuration environment templates
-   such as `${ROOM}` are rejected, including when embedded in other text.
-   The device ID defaults to its reported hostname; choose another if necessary.
-   The agent calls `plan` with the inspection ID and those settings. If the
-   gateway-rendered approval would exceed its display limit, planning refuses;
-   shorten the room text or replace unusual spaces before planning again.
-5. The agent calls `apply` with only the returned plan ID. OpenClaw presents
-   native target-specific approval for that exact address/name/MAC, ID, room,
-   playback settings, mode and recovery action. All modes disclose configuration
-   append and conditional channel enablement. Plans from another conversation or
-   requester are rejected before displaying target details. Allow once or deny.
-   Legacy stock Voice PE 26.4.0 / ESPHome 2026.3.2 sends the first key
-   **in plaintext**; observers/spoofers may learn it. Modern provisioning needs
-   the explicit firmware support flag; zero-PSK Noise still does not authenticate
-   the bootstrap peer. Neither mode detects bootstrap interception.
-6. Only after approval does the core lock the managed key, durably retain it,
-   recheck the selected device/mode on a fresh connection, send at most once,
-   verify a fresh encrypted connection and append configuration. Existing
-   devices, defaults, unrelated settings and an explicitly disabled channel
-   remain unchanged. Current invocation authority is checked again at effects
-   and by the native configuration write guard.
-7. Check that the configuration was applied and the channel is enabled.
-   Speak a short question and confirm you **heard the reply on this Voice PE**.
-   Encrypted connectivity alone does not establish audibility.
+[Join the device to Wi-Fi](voice-pe-setup.md#1-join-the-lan) first. The tool does not enroll Wi-Fi or create a second network. Replace the example address with the device's actual LAN IPv4.
 
-Inspection/plan IDs are ephemeral, conversation-bound and expire after ten
-minutes at admission. Once an apply is admitted, expiry does not cut off
-verification/configuration after a key write; current authority and cancellation
-still gate effects. An admitted apply consumes its plan even if interrupted.
-Only resolution of ClawSat's own native prompt with allow-once admits that
-invocation; another hook's substituted approval is insufficient. Denial/cancellation
-does not authorize a retry; inspect/plan again and obtain native approval.
-Never ask for or display keys, read credential files, run the CLI for the
-person or type its consent text.
+> Inspect the new Voice PE at 192.0.2.20. Show me which device you found and the pairing mode before making any changes.
+
+### 1. Inspect the target
+
+The agent calls `inspect` with the IP. It reads the hostname, MAC, supported mode and bounded firmware version fields. It omits unsafe version strings and creates or sends no new key.
+
+Inspection tries zero-PSK Noise first. Only an explicit plaintext protocol indicator permits a separate, read-only legacy inspection. Timeouts and ambiguous errors stop the attempt. Key writes never downgrade.
+
+**Physically verify the reported target.** Compare the name and MAC with your router. These values come from the device. Modern pairing requires explicit provisioning support and cannot authenticate the bootstrap peer. Legacy stock Voice PE 26.4.0 with ESPHome 2026.3.2 sends the first key **in plaintext**, exposing it to LAN observers or impersonators. Review the [pairing modes](voice-pe-setup.md#3-choose-the-pairing-mode) before proceeding.
+
+### 2. Review the plan
+
+Give the agent the room and any missing Gateway playback settings. The agent calls `plan` with the inspection ID. Existing playback settings take precedence. The port defaults to 8744. The proposed device ID uses the first 40 characters of the lowercased hostname. Choose a [valid, unique ID](configuration.md#device-settings) if needed.
+
+Use a literal room name up to 100 characters. Environment templates such as `${ROOM}` are rejected anywhere in the name. If the complete approval text would exceed the Gateway display limit, shorten the name or replace unusual spaces and plan again.
+
+### 3. Approve once or deny
+
+The agent calls `apply` with the plan ID only. Review the native ClawSat prompt for IP, hostname, MAC, device ID, room, playback address and port, mode and recovery action. It also discloses the configuration append and enabling the channel if unset. Deny the request if any detail is unexpected.
+
+After an allow-once decision, setup locks the credential, rechecks the plan and verifies the selected mode. A first-key write requires durable storage and is attempted at most once. A fresh encrypted connection must succeed before the configuration is appended. Existing devices, defaults, unrelated settings and an explicitly disabled channel are preserved.
+
+### 4. Confirm the result
+
+Check channel activation and [listen for a reply](setup.md#4-check-the-first-reply). A verified encrypted connection alone cannot establish that the speaker works.
+
+## Plan lifetime and approval
+
+Inspection and plan IDs are bound to the requester and conversation. Each expires after ten minutes. A different requester or conversation cannot use the plan to display the target. An admitted apply consumes its plan even if interrupted. Expiry after admission does not interrupt verification or configuration following a write.
+
+Only an allow-once resolution of ClawSat's own native prompt admits that invocation. Another hook's approval cannot substitute for it. Current authority and cancellation checks continue through the configuration write. After denial, cancellation or expiry, start a fresh inspection and plan if requested. Never share keys, read credential files, simulate approval or have the agent enter CLI consent.
 
 ## Interrupted or rejected pairing
 
-A retained key is not permission to resend it. Ordinary recovery is
-**verify-only**. Supply the original reported MAC, ID and hostname from the
-earlier setup result, plus current IP, to `inspect` with `recovery: "verify"`;
-then plan and approve normally. Verify-only still appends configuration and
-can enable the channel if its enabled setting is unset; native approval discloses
-those effects. Do not copy or delete protected key files.
-Recovery is bound to the credential inspected for that plan. If it changes,
-setup refuses before sending and requires fresh inspection and approval.
+Check the current device list first. If the device is absent, give the agent the original MAC, ID and hostname plus the current IP. Each recovery uses a fresh inspection, plan and native approval. Recovery remains bound to the inspected credential. A changed record requires a new inspection.
 
-After explicit rejection, or when freshly demonstrated first-key support
-warrants an explicit recovery, `recovery: "retry-provisioning"` re-inspects the
-same device and requires native approval to resend the **same retained key
-once**, without resetting. Failed authentication is not evidence that a
-device is unpaired. Never infer permission to resend from a timeout.
+| Recovery action | When to use it | Effect |
+| --- | --- | --- |
+| `verify` | Default with a retained key, including an uncertain first write | Verifies the encrypted connection without sending a device key. Successful verification can append configuration and enable an unset channel. |
+| `retry-provisioning` | Explicit rejection or fresh evidence that the same device still supports first-key provisioning | After new checks and approval, sends the same retained key once without a reset. |
+| `retry-after-reset` | The person already physically reset this same unconfigured Voice PE and rejoined Wi-Fi | Requires `physicalResetConfirmed: true` in the plan and reset-specific approval to send the same retained key once. |
 
-Only after the person physically factory-resets that same unconfigured Voice PE
-and rejoins Wi-Fi may the agent inspect with `recovery: "retry-after-reset"`.
-The subsequent plan requires `physicalResetConfirmed: true`, and the native
-approval repeats that confirmation. Recovery actions are mutually exclusive.
-No key is replaced. An uncertain recovery write stops rather than looping;
-return to verify-only and check the current device list.
-If another setup created a retained key meanwhile, a new-device plan refuses
-to proceed and requires recovery inspection.
+A timeout or failed authentication never proves a device is unpaired. Never combine actions or replace retained keys. If a new-device plan encounters a retained key, start recovery inspection. After an uncertain recovery write, stop, check the configured devices and return to verification.
 
 ## Validation boundary
 
-Offline tests cover read-only inspection, native approval requests, immutable
-plans, expiration/replay, cancellation, owner/current-authority rejection,
-recovery, encrypted verification and focused configuration preservation.
-OpenClaw 2026.12.13 entry registration is checked in full and tool-discovery
-modes using its actual isolated registerTool body and contract normalizers;
-the schema-diagnostic/lifecycle adapters are inert test doubles. Its native
-approval notifier and sanitized display limits are also checked in isolation.
-This is not a live gateway approval, complete plugin loader, or hardware/
-audibility test.
-The minimum declared OpenClaw 2026.11.10 has source-signature verification
-only; testing this path against its actual release package remains open.
+Offline tests exercise immutable plans, ownership, approval requests, replay, expiry, cancellation, recovery and configuration preservation. The OpenClaw 2026.12.13 artifact test checks the actual tool registrar, name normalization, approval notifier and rendered warning limits in isolation. It substitutes schema diagnostics and lifecycle adapters. Live approval delivery, the complete plugin loader, the minimum host's agent setup path and hardware audibility need separate validation.
+
+[Terminal recovery](voice-pe-setup.md#if-interrupted-or-unverified) · [Diagnostics](diagnostics.md)

@@ -1,90 +1,108 @@
-# ClawSat
+<h1 align="center">ClawSat for OpenClaw</h1>
 
-ClawSat connects a voice satellite directly to OpenClaw. Say the device's
-wake word to talk to your OpenClaw agent and hear the reply on the satellite.
-No Home Assistant server, separate relay, or firmware change is required.
+<p align="center">
+  Say the wake word on a Voice PE, ask your OpenClaw agent a question and hear the reply in the room.<br>
+  One Gateway can serve up to four satellites running stock ESPHome firmware.
+</p>
 
-## Documentation
+<div align="center">
 
-- [Voice PE setup](docs/voice-pe-setup.md) — connect, pair, and test your device.
-- [Voice and recording options](docs/voice-and-recording.md) — customize prompts, room context, and recording sensitivity.
-- [HTTP audio playback](docs/http-audio.md) — configure an external audio receiver.
-- [Turn cancellation and cleanup](docs/turn-lifecycle.md) — understand teardown and provider timeout boundaries.
-- [Diagnostics and validation](docs/diagnostics.md) — check gateway logs, playback, and tests.
-- [Contributing](CONTRIBUTING.md) — report issues, develop, and validate changes.
+[![Apache License 2.0](https://img.shields.io/badge/license-Apache%202.0-0969da)](LICENSE)
+[![GitHub Releases](https://img.shields.io/badge/GitHub-Releases-4641d9)](https://github.com/reisball/clawsat/releases)
 
-## Compatible devices
+<blockquote>
+  <p align="center">ClawSat connects directly to the ESPHome Native API. No Home Assistant server, separate relay or firmware change is required.</p>
+</blockquote>
 
-Tested with the [Home Assistant Voice Preview Edition](https://www.home-assistant.io/voice-pe/)
-running its stock ESPHome firmware. Other devices have not been verified.
+[Installation](#installation) · [Quick start](#quick-start) · [Documentation](docs/README.md) · [Releases](https://github.com/reisball/clawsat/releases)
 
-## Requirements
+</div>
 
-- A [compatible voice satellite](#compatible-devices) on your LAN.
-- OpenClaw 2026.11.10 or later, Node.js 22.20 or later, and `ffmpeg` on the gateway.
-- Speech-to-text and text-to-speech configured in OpenClaw.
-- A gateway LAN IPv4 address and playback port reachable directly by the Voice PE.
+<a name="features"></a>
 
-## Quick start
+## ✨ Features
 
-1. Configure speech-to-text and text-to-speech on your OpenClaw gateway.
-2. [Install ClawSat](#installation) on the gateway.
-3. On Linux or macOS, ask your owner-authorized agent to use the [agent-guided setup](docs/agent-setup.md), or run `openclaw clawsat setup` and follow the [Voice PE setup guide](docs/voice-pe-setup.md). On native Windows, use the manual environment-backed configuration below.
-4. Check that the gateway has applied the configuration. Say the wake word, ask a short question, and confirm the reply is audible on the Voice PE.
+🎙️ **Voice conversations** — Use OpenClaw's speech recognition, agents and speech synthesis. Enable one hands-free follow-up on the Voice PE speaker.<br>
+🏠 **Rooms and routing** — Give each device its own session, agent binding, room context and recording settings.<br>
+🔊 **Playback** — Hear the reply on the satellite or send it to an [HTTP audio receiver](docs/http-audio.md).<br>
+🔑 **Pairing** — Set up a device from the terminal or use an existing Noise key. The development build also supports [agent-guided setup](docs/agent-setup.md).<br>
+🔎 **Diagnostics** — [Trace a missing reply](docs/diagnostics.md#trace-a-missing-reply) using connection and turn events without logging transcripts or keys.
 
-## Installation
+<a name="compatible-devices"></a>
+<a name="requirements"></a>
 
-Once ClawSat is published on [ClawHub](https://clawhub.ai/reisball/plugins/clawsat), install it with:
+## 📋 Requirements
+
+- A [Home Assistant Voice Preview Edition](https://www.home-assistant.io/voice-pe/) on a trusted LAN. This is the verified device. Other satellites are untested.
+- An OpenClaw Gateway with plugin API 2026.11.10 or later, a configured agent, speech-to-text, text-to-speech and `ffmpeg` on its PATH.
+- A Node.js version supported by your Gateway. OpenClaw 2026.11.10 and 2026.12.3 require Node 24.16+ within the 24.x line or 26.1+. [Check your version](docs/setup.md#1-prepare-the-gateway).
+- A Gateway LAN IPv4 address and free playback port. The Voice PE needs direct access to that port for local playback.
+
+<a name="installation"></a>
+
+## 📦 Installation
+
+Install the published plugin from [ClawHub](https://clawhub.ai/reisball/plugins/clawsat) on the Gateway.
 
 ```sh
 openclaw plugins install clawhub:@reisball/clawsat
 ```
 
+If OpenClaw asks for capability consent, [review the requested capabilities](https://docs.openclaw.ai/cli/plugins). Repeat the command with `--accept-capabilities` only if you agree.
+
 ### Install from an archive
 
-Use the `.tgz` from [GitHub Releases](https://github.com/reisball/clawsat/releases), or build it from source with `npm ci && npm pack`. Install the archive by path:
+Alternatively, download [the v0.1.1 archive](https://github.com/reisball/clawsat/releases/download/v0.1.1/reisball-clawsat-0.1.1.tgz) and run this command in the download directory on the Gateway.
 
 ```sh
 openclaw plugins install ./reisball-clawsat-0.1.1.tgz
 ```
 
-## Configuration
+**Using v0.1.1?** Follow the [v0.1.1 setup guide](https://github.com/reisball/clawsat/blob/v0.1.1/docs/voice-pe-setup.md). Agent-guided setup and `--retry-provisioning` require a [build from source](#build-from-source). Both builds currently use the same archive name. Keep them in separate directories and [check which guide applies](docs/migration.md).
 
-Use this manual example if you already have the device's ESPHome Noise key.
-Provide the key through a protected gateway environment variable; do not
-put it in configuration, commands, or logs.
+<a name="quick-start"></a>
 
-```json
-{
-  "plugins": { "entries": { "clawsat": { "enabled": true } } },
-  "channels": {
-    "clawsat": {
-      "enabled": true,
-      "playbackHost": "192.0.2.10",
-      "playbackPort": 8744,
-      "devices": [
-        {
-          "id": "lab-voice",
-          "host": "192.0.2.20",
-          "serverName": "lab-voice",
-          "pskEnv": "LAB_VOICE_NOISE_PSK",
-          "followUp": true
-        }
-      ]
-    }
-  }
-}
+## 🚀 Quick start
+
+1. [Connect the Voice PE to Wi-Fi](docs/voice-pe-setup.md#1-join-the-lan) and identify it in your router. Leave a working device paired.
+2. On Linux or macOS, run `openclaw clawsat setup` as the Gateway user. Review the [pairing modes](docs/voice-pe-setup.md#3-choose-the-pairing-mode) before confirming. On native Windows or with an existing key, use [manual configuration](docs/setup.md#use-an-existing-noise-key).
+3. [Bind the device to an agent](docs/setup.md#3-select-an-agent), run `openclaw config validate` and check that the Gateway applied the configuration. Release any other Assist client. Say the wake word and ask a short question. Confirm you hear the answer on the intended speaker.
+
+<a name="configuration"></a>
+<a name="documentation"></a>
+
+## 📚 Documentation
+
+[Documentation index](docs/README.md) · [First device](docs/setup.md) · [Configuration](docs/configuration.md) · [Upgrading](docs/migration.md)
+
+Already have the device's Noise key? Use the [manual configuration example](docs/setup.md#use-an-existing-noise-key) and [agent binding](docs/setup.md#3-select-an-agent).
+
+For an installed plugin, use the guides in its `docs/` directory. The [guides on main](https://github.com/reisball/clawsat/tree/main/docs) describe the development build.
+
+Explore [voice and recording](docs/voice-and-recording.md), [turn cancellation](docs/turn-lifecycle.md) and [diagnostics](docs/diagnostics.md).
+
+<a name="build-from-source"></a>
+
+## 🛠️ Build from source
+
+From a checkout with Node.js, npm and FFmpeg, run the following on Linux or macOS.
+
+```sh
+npm ci
+npm test
+npm pack
 ```
 
-Use an OpenClaw peer binding with channel `clawsat`, account `default` and
-direct peer ID `lab-voice` to select an agent. Device sessions must not be
-collapsed or aliased by the session configuration. The host never uses device
-input to choose the account, agent, or session. Voice transcripts cannot invoke
-OpenClaw chat commands. The device's `followUp` option allows one hands-free
-follow-up per wake, in the same OpenClaw session.
-See [playback on the Voice PE speaker](docs/diagnostics.md#playback-on-the-voice-pe-speaker)
-for details on the LAN address and port in this example.
+Install the archive printed by `npm pack` using the [archive command](#install-from-an-archive). Continue with [your first device](docs/setup.md). See the [developer guide](https://github.com/reisball/clawsat/blob/main/CONTRIBUTING.md) for SDK tests and platform limits.
 
-## License
+<a name="contributing"></a>
+
+## 🤝 Contributing
+
+See [Contributing](https://github.com/reisball/clawsat/blob/main/CONTRIBUTING.md), [open issues](https://github.com/reisball/clawsat/issues) and the [changelog](https://github.com/reisball/clawsat/blob/main/CHANGELOG.md).
+
+<a name="license"></a>
+
+## ⚖️ License
 
 [Apache License 2.0](LICENSE). The bundled ESPHome client retains its ISC license.
