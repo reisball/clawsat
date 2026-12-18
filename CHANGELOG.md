@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+The next release targets `v0.2.0`. A source build produces `reisball-clawsat-0.2.0.tgz`. For the published release, see the [v0.1.1 guides](https://github.com/reisball/clawsat/tree/v0.1.1/docs).
+
 ### Added
 
 - Run HTTP-only accounts without a local playback address, port or listener. Mixed accounts open the shared server only for usable local speakers (#33).
@@ -11,6 +13,7 @@
 
 ### Changed
 
+- Check voice capture end events and exercise slow downloads and CLI behavior on both Windows and Linux (#34, #35).
 - Distinguish a requested Assist subscription from actual voice activity and report bounded, sanitized [connection reasons](docs/diagnostics.md#safe-connection-failure-reasons) (#10, #14).
 - Explain credential permissions, confirmed or uncertain setup progress and cancellation in the terminal (#11).
 - Document contribution and validation requirements and provide ClawSat issue and pull request templates (#15).

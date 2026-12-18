@@ -58,7 +58,7 @@ Alternatively, download [the v0.1.1 archive](https://github.com/reisball/clawsat
 openclaw plugins install ./reisball-clawsat-0.1.1.tgz
 ```
 
-**Using v0.1.1?** Follow the [v0.1.1 setup guide](https://github.com/reisball/clawsat/blob/v0.1.1/docs/voice-pe-setup.md). Agent-guided setup and `--retry-provisioning` require a [build from source](#build-from-source). Both builds currently use the same archive name. Keep them in separate directories and [check which guide applies](docs/migration.md).
+**Using v0.1.1?** Follow the [v0.1.1 setup guide](https://github.com/reisball/clawsat/blob/v0.1.1/docs/voice-pe-setup.md). Agent-guided setup, `--retry-provisioning` and HTTP-only operation without a local listener require the [0.2.0 development build](#build-from-source). [Compare the two versions](docs/migration.md).
 
 <a name="quick-start"></a>
 
@@ -93,7 +93,13 @@ npm test
 npm pack
 ```
 
-Install the archive printed by `npm pack` using the [archive command](#install-from-an-archive). Continue with [your first device](docs/setup.md). See the [developer guide](https://github.com/reisball/clawsat/blob/main/CONTRIBUTING.md) for SDK tests and platform limits.
+Install the locally built archive on the Gateway. Version 0.2.0 is unreleased.
+
+```sh
+openclaw plugins install ./reisball-clawsat-0.2.0.tgz
+```
+
+Continue with [your first device](docs/setup.md). See the [developer guide](https://github.com/reisball/clawsat/blob/main/CONTRIBUTING.md) for SDK tests and platform limits.
 
 <a name="contributing"></a>
 
