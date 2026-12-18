@@ -1,11 +1,33 @@
 # Changelog
 
-## 0.1.1
+## Unreleased
 
-- Declare the Voice category for ClawHub discovery. No runtime changes.
+### Added
 
-## 0.1.0
+- Inspect a Wi-Fi-connected Voice PE from an owner conversation and review a one-time native approval with [agent-guided setup](docs/agent-setup.md) (#3).
+- Recover an explicitly rejected first key with [`--retry-provisioning`](docs/voice-pe-setup.md#explicitly-rejected-first-key) after fresh identity and provisioning checks. The existing key is reused (#8).
+- Find setup, device settings, recovery and release differences in the [documentation index](docs/README.md) and [configuration reference](docs/configuration.md) (#29, #30, #31).
 
-- Connect a Home Assistant Voice Preview Edition directly to OpenClaw over your local network without running Home Assistant or a separate relay.
-- Pair a device with `openclaw clawsat setup`; configure its location, voice prompt, and recording options independently.
-- Hear replies on the satellite speaker, with one optional hands-free follow-up per wake. Optionally send speech audio to an HTTP playback receiver.
+### Changed
+
+- Distinguish a requested Assist subscription from actual voice activity and report bounded, sanitized [connection reasons](docs/diagnostics.md#safe-connection-failure-reasons) (#10, #14).
+- Explain credential permissions, confirmed or uncertain setup progress and cancellation in the terminal (#11).
+- Document contribution and validation requirements and provide ClawSat issue and pull request templates (#15).
+
+### Fixed
+
+- Continue retrying refused devices and increase the delay for short-lived connections without interrupting other satellites (#5, #9).
+- Skip only devices with unavailable environment credentials when a usable sibling remains (#6).
+- Wait for unfinished voice work on disconnect and shutdown while preventing late playback (#7).
+- Keep admitted local downloads alive across URL expiry and handle single byte ranges consistently (#4, #13).
+- Reject local replies over 90 seconds using decoded sample counts, including inputs with timestamp gaps (#12).
+
+## 0.1.1 — 2026-12-11
+
+- Declare the Voice category for ClawHub discovery. Runtime behavior is unchanged.
+
+## 0.1.0 — 2026-12-11
+
+- Connect a Home Assistant Voice Preview Edition directly to OpenClaw over your LAN without a Home Assistant server or a separate relay.
+- Pair a device with `openclaw clawsat setup` and configure its room, voice prompt and recording options independently.
+- Hear spoken replies on the satellite with one optional hands-free follow-up per wake, or send speech audio to an HTTP playback receiver.

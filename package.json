@@ -5,6 +5,10 @@
   "type": "module",
   "description": "Direct ESPHome Voice PE channel for OpenClaw",
   "files": [
+    "docs/README.md",
+    "docs/setup.md",
+    "docs/configuration.md",
+    "docs/migration.md",
     "docs/diagnostics.md",
     "docs/agent-setup.md",
     "docs/http-audio.md",
