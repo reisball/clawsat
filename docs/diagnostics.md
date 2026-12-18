@@ -8,6 +8,15 @@ The fixture uses SDK doubles; verify actual dispatch on an isolated host. For
 hardware acceptance confirm the first reply and follow-up are audible, a failed
 turn returns the device to idle, and a disconnect/reconnect does not replay audio.
 
+The offline account-start regression imports the real plugin entry and uses
+OpenClaw's public SDK registration and routing, with device/playback I/O doubles.
+It runs when the OpenClaw package is resolvable. Without it, that test explicitly
+skips; use an existing installation (no download required) to include it:
+
+```sh
+OPENCLAW_TEST_SDK_ROOT=/path/to/openclaw npm test
+```
+
 ## Gateway logs
 
 The gateway logger receives one JSON event per invocation at info or warn;
@@ -18,6 +27,19 @@ For example:
 ```json
 {"timestamp":"2026-01-01T12:00:00.000Z","level":"info","service":"clawsat","event":"turn.ended","message":"turn ended","deviceId":"lab-voice","turnId":"b40532c7-c520-42b6-813d-95829750ea91","outcome":"sent"}
 ```
+
+### Unavailable device credentials
+
+At account startup, a missing/invalid environment Noise key or configured HTTP
+bearer token skips only that device. The warning event
+`device.credential_unavailable` includes its configured `deviceId` and one of
+`env-key-missing`, `env-key-invalid`, `http-token-missing`, or
+`http-token-invalid`. Managed-key failures retain `device.key_unavailable` and
+their existing reason codes. Values and environment variable names are not logged.
+No output fallback is attempted for a skipped device. If none remain, startup
+fails with `No usable ClawSat device credentials` before opening playback.
+Structural account configuration errors and unexpected programming errors still
+fail startup rather than being treated as credential failures.
 
 ## Connection is not Assist ownership
 

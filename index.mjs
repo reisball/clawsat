@@ -6,11 +6,11 @@ import { runOpenClawVoiceTurn, channel } from "./src/openclaw-turn.mjs";
 import { runNativeDevice } from "./src/native.mjs";
 import { encodeAnnouncement, startPlaybackServer } from "./src/playback.mjs";
 
-import { ManagedKeyError, resolveDevicePsk } from "./src/managed-key.mjs";
+import { EnvironmentKeyError, ManagedKeyError, resolveDevicePsk } from "./src/managed-key.mjs";
 import { DEVICE_ID, KEY_MAC } from "./src/onboarding.mjs";
 import { registerSetupCli } from "./src/setup-cli.mjs";
 
-import { resolveHttpAudio, validOutputConfig } from "./src/http-audio.mjs";
+import { HttpAudioCredentialError, resolveHttpAudio, validOutputConfig } from "./src/http-audio.mjs";
 
 const accountId = "default";
 let runtime;
@@ -57,18 +57,23 @@ const plugin = {
           !route.sessionKey.endsWith(":" + channel + ":" + accountId + ":direct:" + device.id)) {
           throw new Error("ClawSat requires a distinct route per configured device");
         }
-        let psk;
-        try { psk = await resolveDevicePsk(device); }
+        let psk, externalAudio;
+        try {
+          psk = await resolveDevicePsk(device);
+          externalAudio = device.output === "http" ? resolveHttpAudio(device.externalAudio) : undefined;
+        }
         catch (error) {
-          if (!(error instanceof ManagedKeyError)) throw error;
+          // Never turn unknown programming/runtime errors into skipped devices.
+          if (!(error instanceof ManagedKeyError || error instanceof EnvironmentKeyError
+            || error instanceof HttpAudioCredentialError)) throw error;
+          const managed = error instanceof ManagedKeyError;
           ctx.log?.warn?.(JSON.stringify({
-            timestamp: new Date().toISOString(), level: "warn", service: channel, event: "device.key_unavailable",
-            message: "Managed device credential is unavailable", deviceId: device.id,
+            timestamp: new Date().toISOString(), level: "warn", service: channel, event: managed ? "device.key_unavailable" : "device.credential_unavailable",
+            message: managed ? "Managed device credential is unavailable" : "Device credential is unavailable", deviceId: device.id,
             reason: error.reason,
           }));
           return null;
         }
-        const externalAudio = device.output === "http" ? resolveHttpAudio(device.externalAudio) : undefined;
         return { device: { ...ctx.account.defaults, ...device }, route, psk, externalAudio };
       }));
       const usableRoutes = deviceRoutes.filter(Boolean);

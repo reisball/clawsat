@@ -6,6 +6,13 @@ import { encodeExternalWav } from "./playback.mjs";
 const envName = /^[A-Z][A-Z0-9_]{0,79}$/;
 const safeBearer = /^[A-Za-z0-9._~+/-]+=*$/;
 
+export class HttpAudioCredentialError extends TypeError {
+  constructor(reason) {
+    super("Missing or invalid external audio token");
+    this.reason = reason;
+  }
+}
+
 function endpoint(value, base) {
   if (typeof value !== "string" || !value || value.length > 2048 || /[\s\\]/u.test(value)) return;
   try {
@@ -71,7 +78,7 @@ export function resolveHttpAudio(config, {
   if (!target) throw new TypeError("Invalid external audio URL");
   const bearer = config.tokenEnv === undefined ? undefined : env[config.tokenEnv];
   if (config.tokenEnv !== undefined && (typeof bearer !== "string" || bearer.length > 4096 || !safeBearer.test(bearer))) {
-    throw new TypeError("Missing or invalid external audio token");
+    throw new HttpAudioCredentialError(bearer === undefined ? "http-token-missing" : "http-token-invalid");
   }
   const headers = bearer ? { Authorization: "Bearer " + bearer } : {};
   const outcome = (state, errorCode) => ({ state, success: state === "completed", ...(errorCode && { errorCode }) });
