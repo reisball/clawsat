@@ -24,6 +24,8 @@ does not configure Wi-Fi, add a WLAN or use another ESPHome client.
    the Voice PE and trust the LAN before proceeding.
 4. Tell the agent the room and any missing gateway LAN playback address/port.
    Existing playback settings are reused; the default port is 8744.
+   Room names must be literal text; configuration environment templates
+   such as `${ROOM}` are rejected, including when embedded in other text.
    The device ID defaults to its reported hostname; choose another if necessary.
    The agent calls `plan` with the inspection ID and those settings. If the
    gateway-rendered approval would exceed its display limit, planning refuses;
@@ -60,7 +62,11 @@ person or type its consent text.
 A retained key is not permission to resend it. Ordinary recovery is
 **verify-only**. Supply the original reported MAC, ID and hostname from the
 earlier setup result, plus current IP, to `inspect` with `recovery: "verify"`;
-then plan and approve normally. Do not copy or delete protected key files.
+then plan and approve normally. Verify-only still appends configuration and
+can enable the channel if its enabled setting is unset; native approval discloses
+those effects. Do not copy or delete protected key files.
+Recovery is bound to the credential inspected for that plan. If it changes,
+setup refuses before sending and requires fresh inspection and approval.
 
 After explicit rejection, or when freshly demonstrated first-key support
 warrants an explicit recovery, `recovery: "retry-provisioning"` re-inspects the

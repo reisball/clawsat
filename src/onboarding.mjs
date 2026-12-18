@@ -38,8 +38,12 @@ export class SetupError extends Error {}
 
 export function planDevice(cfg, input) {
   const { host, serverName, mac, id, location, playbackHost, playbackPort } = input;
+  // Config environment expansion must never turn approved room text into an
+  // unapproved value (location later becomes part of the device system prompt).
+  if (typeof location === "string" && location.includes("${"))
+    throw new SetupError("Room names must be literal text; environment templates are not allowed.");
   if (!lanHost(host) || !SERVER_NAME.test(serverName ?? "") || !KEY_MAC.test(mac ?? "")
-      || !DEVICE_ID.test(id ?? "") || !location || location.length > 100 || /\p{C}/u.test(location)) {
+      || !DEVICE_ID.test(id ?? "") || typeof location !== "string" || !location || location.length > 100 || /\p{C}/u.test(location)) {
     throw new SetupError("Provide a LAN IPv4 address, ESPHome hostname, MAC, unique device ID and room name.");
   }
   const account = cfg.channels?.clawsat ?? {};

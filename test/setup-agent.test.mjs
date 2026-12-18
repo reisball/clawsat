@@ -1,12 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { registerSetupAgent } from "../src/setup-agent.mjs";
 
 const info = { name: "voice-test", macAddress: "aa:bb:cc:dd:ee:ff",
   projectName: "Nabu Casa.Home Assistant Voice PE", projectVersion: "26.4.0",
   esphomeVersion: "2026.3.2", apiEncryptionSupported: true, apiEncryptionProvisionable: true };
-function fixture({ legacy = false, retained = false, configDemotion = false, configFailure = false, sendDemotion = false, sendExpiry = false, sendRevoke = false, hostname = info.name, deviceId = "voice-test", firmware, handshakeError } = {}) {
-  let factory, hook, live = true, time = 0;
+function fixture({ legacy = false, retained = false, configDemotion = false, configFailure = false, sendDemotion = false, sendExpiry = false, sendRevoke = false, hostname = info.name, deviceId = "voice-test", replaceOnDurability = false, firmware, handshakeError } = {}) {
+  let factory, hook, live = true, time = 0, locked = false;
   let record = retained ? { key: Buffer.alloc(32, 7).toString("base64"), id: deviceId, serverName: hostname } : undefined;
   let cfg = { other: { keep: true }, channels: { clawsat: { enabled: false, defaults: { keep: true }, devices: [] } } };
   const events = [];
@@ -16,8 +17,11 @@ function fixture({ legacy = false, retained = false, configDemotion = false, con
       if (configFailure) throw Error("synthetic-nested-secret");
       const draft = structuredClone(cfg); mutate(draft); if (configDemotion) live = false; writeOptions.assertCurrent(); cfg = draft; events.push("append");
     } } } };
-  const store = { withKeyLock: async (_, fn) => fn(), loadKey: async () => record,
-    saveKey: async (_, value) => { events.push("save"); record = value; if (sendDemotion) live = false; }, ensureKeyDurable: async () => {} };
+  const store = { withKeyLock: async (_, fn) => { locked = true; try { return await fn(); } finally { locked = false; } }, loadKey: async () => record,
+    saveKey: async (_, value) => { events.push("save"); record = value; if (sendDemotion) live = false; }, ensureKeyDurable: async () => {
+      assert.equal(locked, true);
+      if (replaceOnDurability) record = { ...record, key: Buffer.alloc(32, 8).toString("base64") };
+    } };
   registerSetupAgent(api, { readConfig: async () => cfg, store: () => store, now: () => time,
     makeClient(options) { const verifier = options.psk === record?.key && !!record;
       return { isEncrypted: options.psk !== null, deviceInfo: () => ({ ...info, ...firmware, name: hostname, apiEncryptionProvisionable: !legacy }),
@@ -250,4 +254,69 @@ test("modern native consent explicitly names new-key and configuration effects",
   const description = f.approve({ action: "apply", planId: p.planId }).requireApproval.description;
   assert.match(description, /generate\/send key/i);
   assert.match(description, /write config/i);
+});
+
+test("embedded environment room templates are rejected before approval or writes", async () => {
+  const name = "CLAWSAT_TEST_LITERAL_ROOM", previous = process.env[name];
+  process.env[name] = "synthetic-room-substitution";
+  try {
+    const f = fixture(), inspected = await f.call({ action: "inspect", host: "192.168.1.20" });
+    for (const location of ["${CLAWSAT_TEST_LITERAL_ROOM}", "Office ${CLAWSAT_TEST_LITERAL_ROOM} east"]) {
+      await assert.rejects(f.call({ action: "plan", inspectionId: inspected.inspectionId,
+        location, playbackHost: "192.168.1.10" }), /environment.*template/i);
+    }
+    assert.deepEqual(f.events, []);
+    assert.deepEqual(f.cfg().channels.clawsat.devices, []);
+    assert.ok(!JSON.stringify(inspected).includes(process.env[name]));
+  } finally { if (previous === undefined) delete process.env[name]; else process.env[name] = previous; }
+});
+async function recoveryPlan(f, recovery) {
+  const inspected = await f.call({ action: "inspect", host: "192.168.1.20", mac: "aabbccddeeff",
+    id: "voice-test", serverName: "voice-test", recovery });
+  const planned = await f.call({ action: "plan", inspectionId: inspected.inspectionId, location: "Test room",
+    physicalResetConfirmed: recovery === "retry-after-reset", playbackHost: "192.168.1.10" });
+  return { inspected, planned };
+}
+test("recovery refuses a replaced retained key and never exposes its private fingerprint", async () => {
+  for (const legacy of [false, true]) for (const recovery of ["verify", "retry-provisioning", "retry-after-reset"]) {
+    const f = fixture({ legacy, retained: true }), original = { ...f.record() };
+    const { inspected, planned } = await recoveryPlan(f, recovery);
+    const prompt = f.approve({ action: "apply", planId: planned.planId }).requireApproval;
+    const fingerprint = createHash("sha256").update(JSON.stringify([original.key, original.id, original.serverName])).digest("hex");
+    const visible = JSON.stringify([inspected, planned, prompt]);
+    assert.ok(!visible.includes(original.key));
+    assert.ok(!visible.includes(fingerprint));
+    assert.ok(!/fingerprint/i.test(visible));
+    f.record().key = Buffer.alloc(32, 8).toString("base64");
+    await assert.rejects(f.call({ action: "apply", planId: planned.planId }), error => {
+      assert.match(error.message, /credential.*changed.*inspect/i);
+      assert.ok(!error.message.includes(original.key));
+      assert.ok(!error.message.includes(fingerprint));
+      assert.equal(error.cause, undefined);
+      return true;
+    });
+    assert.deepEqual(f.events, []);
+    assert.equal(f.record().key, Buffer.alloc(32, 8).toString("base64"));
+  }
+});
+test("recovery rechecks the inspected credential after durability and immediately before send", async () => {
+  for (const legacy of [false, true]) for (const recovery of ["verify", "retry-provisioning", "retry-after-reset"]) {
+    const f = fixture({ legacy, retained: true, replaceOnDurability: true });
+    const { planned } = await recoveryPlan(f, recovery);
+    await assert.rejects(f.call({ action: "apply", planId: planned.planId }), /credential.*changed.*inspect/i);
+    assert.deepEqual(f.events, []);
+  }
+});
+test("verify-only approval discloses config append and channel enablement when unset", async () => {
+  const f = fixture({ retained: true });
+  f.changeConfig(cfg => { delete cfg.channels.clawsat; });
+  const { planned } = await recoveryPlan(f, "verify");
+  const description = f.approve({ action: "apply", planId: planned.planId }).requireApproval.description;
+  assert.match(description, /append config/i);
+  assert.match(description, /enable channel.*unset/i);
+  assert.match(description, /no key write/i);
+  assert.equal((await f.call({ action: "apply", planId: planned.planId })).status, "added");
+  assert.deepEqual(f.events, ["append"]);
+  assert.equal(f.cfg().channels.clawsat.enabled, true);
+  assert.equal(f.cfg().channels.clawsat.devices.length, 1);
 });

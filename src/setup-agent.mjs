@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { lanHost, privateLanHost, normalizeMac, onboardVoicePe, planDevice, SetupError, DEVICE_ID, KEY_MAC } from "./onboarding.mjs";
 
 const NAME = "clawsat_setup";
@@ -6,6 +6,11 @@ const TTL = 10 * 60_000;
 const ZERO_PSK = Buffer.alloc(32).toString("base64");
 const PROJECT = "Nabu Casa.Home Assistant Voice PE";
 const VERSION_TOKEN = /^[0-9A-Za-z.+-]{1,32}$/;
+const CREDENTIAL_CHANGED = "The inspected recovery credential changed. Run a fresh inspect and obtain new approval; no device key was sent.";
+// Private plan binding only: never return or log either the record or digest.
+function credentialFingerprint(record) {
+  return createHash("sha256").update(JSON.stringify([record.key, record.id, record.serverName])).digest("hex");
+}
 // The gateway escapes these invisible characters before applying its 512-codepoint
 // warning limit. That renderer is not publicly exported by the SDK. Keep this
 // narrow display-length adapter aligned by the installed-SDK regression test.
@@ -75,7 +80,7 @@ export function registerSetupAgent(api, deps = {}) {
       description: [
         mode === "legacy" ? "legacy PLAINTEXT key: LAN spies/spoofers can steal key."
           : mode === "modern" ? `modern: ${recovery ? "send SAME" : "generate/send"} key, write config; unauthenticated zero-PSK peer.`
-            : "Verify only; no key write.",
+            : "Verify only; no key write; append config; enable channel if unset.",
         recovery === "retry-after-reset" ? "RESET confirmed; SAME key once."
           : recovery === "retry-provisioning" ? "Provisioning retry; SAME key once." : "",
         `IP ${input.host}; name ${input.serverName}; MAC ${input.mac}; ID ${input.id}; Room ${JSON.stringify(input.location)}; audio ${input.playbackHost}:${input.playbackPort}.`,
@@ -118,7 +123,7 @@ export function registerSetupAgent(api, deps = {}) {
         parameters: { type: "object", properties: fields, required: ["action"], additionalProperties: false },
         async execute(_callId, args, signal) {
           argsFor(args);
-          let deviceWriteAdmitted = false;
+          let deviceWriteAdmitted = false, recoveryCredentialChanged = false;
           const assertCurrent = () => {
             signal?.throwIfAborted();
             ctx.assertInvocationCurrent();
@@ -128,13 +133,14 @@ export function registerSetupAgent(api, deps = {}) {
             if (args.action === "inspect") {
               if (!lanHost(args.host)) fail("Provide the Voice PE LAN IPv4.");
               if (args.recovery !== undefined && !["verify", "retry-provisioning", "retry-after-reset"].includes(args.recovery)) fail("Invalid recovery choice.");
-              let retained, input = { host: args.host };
+              let retained, inspectedFingerprint, input = { host: args.host };
               if (args.mac || args.id || args.serverName || args.recovery) {
                 const mac = normalizeMac(args.mac);
                 if (!KEY_MAC.test(mac) || !DEVICE_ID.test(args.id ?? "") || !/^[a-zA-Z0-9][a-zA-Z0-9-]{0,62}$/.test(args.serverName ?? "")) fail("Recovery requires the original reported MAC, ID and hostname.");
                 input = { ...input, mac, id: args.id, serverName: args.serverName };
                 retained = await (await store()).loadKey(mac);
                 if (!retained || retained.id !== input.id || retained.serverName !== input.serverName) fail("No matching retained key. Do not retry or replace it.");
+                inspectedFingerprint = credentialFingerprint(retained);
               }
               const recovery = retained ? args.recovery ?? "verify" : undefined;
               let mode = recovery === "verify" ? "resume" : "modern";
@@ -165,6 +171,7 @@ export function registerSetupAgent(api, deps = {}) {
               if (mode === "modern" && info.apiEncryptionProvisionable !== true) fail("No explicit modern provisioning support. No fallback attempted.");
               if (mode === "legacy" && (info.projectVersion !== "26.4.0" || info.esphomeVersion !== "2026.3.2" || info.apiEncryptionSupported !== true)) fail("Unsupported legacy first-key firmware.");
               const value = { owner, input: { ...input, serverName: info.name, mac: normalizeMac(info.macAddress) }, mode, recovery,
+                credentialFingerprint: inspectedFingerprint,
                 firmware: Object.fromEntries(["projectVersion", "esphomeVersion"]
                   .filter((field) => typeof info[field] === "string" && VERSION_TOKEN.test(info[field]))
                   .map((field) => [field, info[field]])) };
@@ -204,11 +211,26 @@ export function registerSetupAgent(api, deps = {}) {
             assertCurrent();
             const status = await keys.withKeyLock(plan.input.mac, async () => {
               assertCurrent();
-              const retained = await keys.loadKey(plan.input.mac);
+              const inspectedFingerprint = plan.credentialFingerprint;
+              const loadBoundKey = async (mac) => {
+                const current = await keys.loadKey(mac);
+                if (inspectedFingerprint && (!current || credentialFingerprint(current) !== inspectedFingerprint)) {
+                  recoveryCredentialChanged = true;
+                  fail(CREDENTIAL_CHANGED);
+                }
+                return current;
+              };
+              const retained = await loadBoundKey(plan.input.mac);
               if (plan.mode !== "resume" && !plan.recovery && retained) fail("A retained key appeared; inspect verify-only recovery instead.");
               if ((plan.mode === "resume" || plan.recovery) && !retained) fail("The retained key disappeared. Stop recovery.");
               return onboardVoicePe(plan.input, {
-                ...keys, makeClient: clientFactory,
+                ...keys, makeClient: clientFactory, loadKey: loadBoundKey,
+                async ensureKeyDurable(mac) {
+                  await keys.ensureKeyDurable(mac);
+                  // The core calls this under the lock after its fresh probe and
+                  // immediately before its final authority guard and send/verify.
+                  if (inspectedFingerprint) await loadBoundKey(mac);
+                },
                 readConfig, assertCurrent, signal,
                 onProgress(progress) {
                   if (progress.device === "key-uncertain") deviceWriteAdmitted = true;
@@ -232,6 +254,7 @@ export function registerSetupAgent(api, deps = {}) {
             // Never forward SDK/provider errors, which may contain credential material.
             // The core retains diagnostic causes for trusted front ends. Agent
             // errors expose only its curated message, never nested SDK causes.
+            if (recoveryCredentialChanged) throw new SetupError(CREDENTIAL_CHANGED);
             if (error instanceof SetupError) throw new SetupError(error.message);
             if (deviceWriteAdmitted) throw new SetupError(
               "ClawSat setup stopped after a key-write attempt. The device may hold the key. Check the current device list; if absent, use verify-only recovery with the retained key. Do not resend or delete it automatically.");

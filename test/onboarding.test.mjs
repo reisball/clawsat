@@ -90,7 +90,7 @@ test("patched SDK refuses to open a fallback socket on an explicit Noise attempt
 });
 
 function fixture({ mode = "legacy", confirmed = true, retained, write = true,
-  verify = true, deviceInfo = info, storageError, commitError, bootstrapError, secondProbeError,
+  verify = true, deviceInfo = info, storageError, commitError, beforeAppend, bootstrapError, secondProbeError,
   assertCurrent, readbackError, corruptReadback, durabilityError, retryAfterReset = false, retryProvisioning = false, configAppearsAfterConfirm = false,
   configAppearsDuringVerification = false, deviceInput = input, store,
   cfg = { channels: { clawsat: { enabled: false, devices: [{ id: "office",
@@ -124,6 +124,7 @@ function fixture({ mode = "legacy", confirmed = true, retained, write = true,
     append: async (data) => {
       events.push("append");
       if (commitError) throw Error("config write");
+      beforeAppend?.(data);
       config = { ...config, channels: { ...config.channels, clawsat: planDevice(config, data) } };
     },
     chooseMode: async () => { events.push("choose"); return mode; },
@@ -456,4 +457,24 @@ test("an unconfirmed configuration commit retains its diagnostic cause", async (
     assert.equal(error.cause?.message, "config write");
     return true;
   });
+});
+
+test("core rejects embedded room substitutions both at admission and configuration revalidation", async () => {
+  const name = "CLAWSAT_TEST_LITERAL_ROOM", previous = process.env[name];
+  process.env[name] = "synthetic-room-substitution";
+  try {
+    const location = "Office ${CLAWSAT_TEST_LITERAL_ROOM} east";
+    const denied = fixture({ deviceInput: { ...input, location } });
+    await assert.rejects(denied.run(), /environment.*template/i);
+    assert.deepEqual(denied.events, []);
+    const app = fixture({ deviceInput: { ...input }, beforeAppend(data) { data.location = location; } });
+    const before = structuredClone(app.config());
+    await assert.rejects(app.run(), error => {
+      assert.match(error.message, /configuration commit was not confirmed/);
+      assert.match(error.cause.message, /environment.*template/i);
+      return true;
+    });
+    assert.deepEqual(app.config(), before);
+    assert.ok(!JSON.stringify(app.config()).includes(process.env[name]));
+  } finally { if (previous === undefined) delete process.env[name]; else process.env[name] = previous; }
 });
