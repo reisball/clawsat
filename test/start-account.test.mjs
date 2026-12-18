@@ -45,6 +45,23 @@ const hooks = registerHooks({
   },
 });
 
+function assertSanitizedDiagnostics(logs, secrets) {
+  const serialized = JSON.stringify(logs);
+  for (const secret of secrets) {
+    // JSON escapes line breaks, quotes and backslashes: compare the encoded
+    // value, not raw text that cannot occur verbatim in a JSON string.
+    const encoded = JSON.stringify(secret).slice(1, -1);
+    assert.ok(!serialized.includes(encoded), "diagnostics must not disclose credentials or sources");
+  }
+}
+
+test("sanitization assertion detects a multiline token leaked in JSON logs", () => {
+  const token = "secret\ninvalid-token";
+  assert.throws(() => assertSanitizedDiagnostics([{ token }], [token]), assert.AssertionError);
+  assertSanitizedDiagnostics([{ reason: "http-token-invalid" }], [token]);
+});
+
+const supportsManagedKeys = process.platform !== "win32";
 const key = Buffer.alloc(32, 27).toString("base64");
 const envDevice = (id, host, pskEnv = "CLAWSAT_TEST_PSK") => ({ id, host, serverName: "voice-" + id, pskEnv });
 const managed = { id: "managed", host: "192.0.2.2", serverName: "voice-managed", managedKeyMac: "123456789abc" };
@@ -67,9 +84,15 @@ test("offline account startup via the public SDK entry", { skip: !sdkAvailable &
     registerChannel({ plugin: registered }) { plugin = registered; } });
   assert.equal(plugin.id, "clawsat");
   ({ managedKeyStore: store } = await import("../src/managed-key.mjs"));
-  const keys = store(root);
-  await keys.withKeyLock(managed.managedKeyMac, () => keys.saveKey(managed.managedKeyMac,
-    { key, id: managed.id, serverName: managed.serverName }));
+  if (supportsManagedKeys) {
+    const keys = store(root);
+    await keys.withKeyLock(managed.managedKeyMac, () => keys.saveKey(managed.managedKeyMac,
+      { key, id: managed.id, serverName: managed.serverName }));
+  }
+  // Protected managed keys are POSIX-only; environment credentials are also
+  // supported on native Windows and must still exercise the real startup path.
+  const environmentSibling = envDevice("good", "192.0.2.4");
+  const siblingSets = [[environmentSibling], ...(supportsManagedKeys ? [[managed, environmentSibling]] : [])];
 
   async function start(devices, expectedIds, expectedFailures = []) {
     io.started = []; io.playback = [];
@@ -98,29 +121,30 @@ test("offline account startup via the public SDK entry", { skip: !sdkAvailable &
       if (expectedIds.length) assert.equal(result.error, undefined);
       else assert.match(result.error?.message ?? "", /No usable ClawSat device credentials/);
       assert.deepEqual(logs.map(({ deviceId, reason }) => ({ deviceId, reason })), expectedFailures);
-      const serialized = JSON.stringify(logs);
-      for (const secret of [key, "secret-invalid-key", "secret\ninvalid-token", "CLAWSAT_TEST_BAD_PSK", "CLAWSAT_TEST_TOKEN"]) {
-        assert.ok(!serialized.includes(secret), "diagnostics must not disclose credentials or sources");
-      }
+      assertSanitizedDiagnostics(logs,
+        [key, "secret-invalid-key", "secret\ninvalid-token", "CLAWSAT_TEST_BAD_PSK", "CLAWSAT_TEST_TOKEN"]);
       assert.equal(io.playback.length, expectedIds.length ? 1 : 0);
       assert.ok(io.playback.every(item => item.closed));
     } finally { controller.abort(); await outcome; delete io.onStarted; }
   }
 
-  for (const bad of [undefined, "secret-invalid-key"]) {
-    await t.test(`isolates ${bad === undefined ? "missing" : "invalid"} environment PSK with managed and environment siblings`, async () => {
-      if (bad === undefined) delete process.env.CLAWSAT_TEST_BAD_PSK; else process.env.CLAWSAT_TEST_BAD_PSK = bad;
-      await start([managed, envDevice("bad", "192.0.2.3", "CLAWSAT_TEST_BAD_PSK"), envDevice("good", "192.0.2.4")], ["managed", "good"],
-        [{ deviceId: "bad", reason: bad === undefined ? "env-key-missing" : "env-key-invalid" }]);
-    });
-  }
-  for (const token of [undefined, "", "secret\ninvalid-token", "x".repeat(4097)]) {
-    await t.test(`isolates external token (${token === undefined ? "missing" : "invalid " + token.length}) without fallback`, async () => {
-      if (token === undefined) delete process.env.CLAWSAT_TEST_TOKEN; else process.env.CLAWSAT_TEST_TOKEN = token;
-      await start([managed, { ...envDevice("bad", "192.0.2.3"), output: "http",
-        externalAudio: { url: "https://receiver.invalid/play", tokenEnv: "CLAWSAT_TEST_TOKEN" } }], ["managed"],
-      [{ deviceId: "bad", reason: token === undefined ? "http-token-missing" : "http-token-invalid" }]);
-    });
+  for (const siblings of siblingSets) {
+    const siblingIds = siblings.map(device => device.id);
+    for (const bad of [undefined, "secret-invalid-key"]) {
+      await t.test(`isolates ${bad === undefined ? "missing" : "invalid"} environment PSK with ${siblingIds.join("+")} siblings`, async () => {
+        if (bad === undefined) delete process.env.CLAWSAT_TEST_BAD_PSK; else process.env.CLAWSAT_TEST_BAD_PSK = bad;
+        await start([...siblings, envDevice("bad", "192.0.2.3", "CLAWSAT_TEST_BAD_PSK")], siblingIds,
+          [{ deviceId: "bad", reason: bad === undefined ? "env-key-missing" : "env-key-invalid" }]);
+      });
+    }
+    for (const token of [undefined, "", "secret\ninvalid-token", "x".repeat(4097)]) {
+      await t.test(`isolates external token (${token === undefined ? "missing" : "invalid " + token.length}) without fallback (${siblingIds.join("+")})`, async () => {
+        if (token === undefined) delete process.env.CLAWSAT_TEST_TOKEN; else process.env.CLAWSAT_TEST_TOKEN = token;
+        await start([...siblings, { ...envDevice("bad", "192.0.2.3"), output: "http",
+          externalAudio: { url: "https://receiver.invalid/play", tokenEnv: "CLAWSAT_TEST_TOKEN" } }], siblingIds,
+        [{ deviceId: "bad", reason: token === undefined ? "http-token-missing" : "http-token-invalid" }]);
+      });
+    }
   }
   await t.test("valid HTTP output is retained, not replaced by Voice PE output", async () => {
     process.env.CLAWSAT_TEST_TOKEN = "fixture-token";
@@ -134,7 +158,7 @@ test("offline account startup via the public SDK entry", { skip: !sdkAvailable &
       { ...envDevice("http", "192.0.2.4"), output: "http", externalAudio: { url: "https://receiver.invalid/play", tokenEnv: "CLAWSAT_TEST_TOKEN" } }], [],
     [{ deviceId: "bad", reason: "env-key-missing" }, { deviceId: "http", reason: "http-token-missing" }]);
   });
-  await t.test("managed-key binding failures remain isolated", async () => {
+  await t.test("managed-key binding failures remain isolated", { skip: !supportsManagedKeys && "Protected managed keys require POSIX" }, async () => {
     await start([{ ...managed, id: "wrong" }, envDevice("good", "192.0.2.4")], ["good"],
       [{ deviceId: "wrong", reason: "binding-mismatch" }]);
   });
