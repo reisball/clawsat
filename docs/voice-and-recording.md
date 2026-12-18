@@ -32,8 +32,10 @@ for that reply. Keep requested spoken replies concise to stay within this limit.
 
 Encoding remains bounded: input is limited to 8 MiB, retained decoded PCM to
 8,640,000 bytes, and FFmpeg execution to 15 seconds. FFmpeg reads only from the
-input pipe using an allowlisted demuxer and the `pipe` protocol. It may decode up
-to 91 seconds to detect overflow, but output beyond 90 seconds triggers rejection
-and process termination rather than being retained or played. Cancellation also
-terminates encoding. The separate external HTTP audio route retains its
+input pipe using an allowlisted demuxer and the `pipe` protocol. Local conversion
+is bounded to 4,320,001 resampled output samples (90 seconds plus one sample),
+not input timestamps, so timestamp gaps cannot hide excess decoded audio. The
+extra sample triggers rejection and process termination rather than being
+retained or played. Cancellation also terminates encoding. The separate external
+HTTP audio route retains its
 [30-second limit](http-audio.md).

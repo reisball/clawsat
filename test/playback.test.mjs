@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { spawnSync } from "node:child_process";
 import { pcmToWav } from "../src/pcm.mjs";
+import { timestampGapM4a } from "../test-support/audio-fixtures.mjs";
 import { encodeAnnouncement, startPlaybackServer } from "../src/playback.mjs";
 
 test("converts synthetic WAV to stock-compatible PCM16 WAV", async () => {
@@ -272,3 +273,19 @@ for (const offset of [-1, 0, 1, 16_000]) {
     }
   });
 }
+
+
+test("local timestamp gap cannot silently clip over-limit decoded audio", async () => {
+  const audio = timestampGapM4a();
+  const decoded = spawnSync("ffmpeg", [
+    "-hide_banner", "-loglevel", "error", "-nostdin", "-protocol_whitelist", "pipe",
+    "-f", "mov", "-i", "pipe:0", "-map", "0:a:0", "-ac", "1",
+    "-ar", "48000", "-c:a", "pcm_s16le", "-f", "s16le", "pipe:1",
+  ], { input: audio, maxBuffer: 16 * 1024 * 1024, timeout: 15_000 });
+  assert.ifError(decoded.error);
+  assert.equal(decoded.status, 0, decoded.stderr.toString());
+  assert.ok(decoded.stdout.length > 90 * 96000, "fixture must decode past 90 seconds");
+  await assert.rejects(encodeAnnouncement({ audio, fileExtension: ".m4a" }), {
+    name: "RangeError", message: /exceeds audio limit \(90 seconds for local playback\)/,
+  });
+});

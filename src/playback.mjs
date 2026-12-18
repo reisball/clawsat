@@ -36,9 +36,12 @@ async function encodeSpeech({ audio, fileExtension, signal }, external) {
     const proc = spawn("ffmpeg", [
       "-hide_banner", "-loglevel", "error", "-nostdin", "-protocol_whitelist", "pipe",
       ...(external ? ["-xerror"] : []),
-      // Decode a bounded second beyond the accepted duration so the PCM byte
-      // check can reject oversized speech instead of accepting a clipped reply.
-      "-f", format, "-i", "pipe:0", "-map", "0:a:0", "-t", external ? "31" : String(localDurationSeconds + 1), "-ac", "1",
+      "-f", format, "-i", "pipe:0", "-map", "0:a:0",
+      // Bound local output by resampled samples, not input timestamps: gaps
+      // must not hide an oversized reply. One extra sample triggers rejection.
+      ...(external ? ["-t", "31"] : ["-af",
+        `aresample=${localSampleRate},atrim=end_sample=${localDurationSeconds * localSampleRate + 1}`]),
+      "-ac", "1",
       "-ar", external ? "16000" : String(localSampleRate), "-c:a", "pcm_s16le", "-f", "s16le", "pipe:1",
     ], { stdio: ["pipe", "pipe", "ignore"], env: { PATH: process.env.PATH } });
     const chunks = [];
