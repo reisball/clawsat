@@ -1,6 +1,7 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { EspHomeClient, VoiceAssistantEvent, VoiceAssistantSubscribeFlag } from "esphome-client";
 import { attachSatellite } from "./satellite.mjs";
+import { connectionReason } from "./connection-reason.mjs";
 
 // A full maximum-backoff interval distinguishes recovery from connect/drop loops.
 const STABLE_SESSION_MS = 30_000;
@@ -19,6 +20,8 @@ export async function runNativeDevice({
     const client = makeClient({
       host: device.host, port: device.port || 6053, serverName: device.serverName, psk,
       reconnect: false, clientId: "ClawSat", connectTimeoutMs: 15_000,
+      // SDK defaults can log raw frame payloads/errors; diagnostics use report only.
+      logger: { debug() {}, error() {}, info() {}, warn() {} },
     });
     let detach;
     let disconnect;
@@ -44,7 +47,10 @@ export async function runNativeDevice({
       await client.connect({ signal });
       signal.throwIfAborted();
       if (!client.isEncrypted || !client.capabilities().voiceAssistant.apiAudio) {
-        report("device.refused", { outcome: "encrypted-api-audio-required" });
+        report("device.refused", {
+          outcome: "encrypted-api-audio-required",
+          reason: client.isEncrypted ? "unsupported-capability" : "encryption-required",
+        });
       } else {
         detach = attachSatellite({
           client, events: VoiceAssistantEvent, peer: device.host, runTurn, playback, encode, externalAudio,
@@ -59,8 +65,8 @@ export async function runNativeDevice({
         if (!signal.aborted && disconnectedAt - connectedAt >= STABLE_SESSION_MS) retryMs = 1000;
         if (!signal.aborted) report("device.disconnected", {});
       }
-    } catch {
-      if (!signal.aborted) report("device.connect_failed", {});
+    } catch (error) {
+      if (!signal.aborted) report("device.connect_failed", { reason: connectionReason(error) });
     } finally {
       const drain = detach?.();
       disconnect[Symbol.dispose]();
