@@ -247,8 +247,8 @@ export async function onboardVoicePe(input, {
   checkpoint();
   onProgress({ config: "uncertain" });
   try { await append(input); }
-  catch {
-    throw new SetupError("The device was verified over encrypted API, but the configuration commit was not confirmed. Check the current device list before rerunning. The protected key was retained.");
+  catch (cause) {
+    throw new SetupError("The device was verified over encrypted API, but the configuration commit was not confirmed. Check the current device list before rerunning. The protected key was retained.", { cause });
   }
   onProgress({ config: "written" });
   checkpoint();

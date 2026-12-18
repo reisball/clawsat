@@ -191,16 +191,11 @@ export function registerSetupAgent(api, deps = {}) {
               if (plan.mode !== "resume" && !plan.recovery && retained) fail("A retained key appeared; inspect verify-only recovery instead.");
               if ((plan.mode === "resume" || plan.recovery) && !retained) fail("The retained key disappeared. Stop recovery.");
               return onboardVoicePe(plan.input, {
-                ...keys, makeClient: (opts) => {
-                  const client = clientFactory(opts);
-                  const send = client.setNoiseEncryptionKey;
-                  client.setNoiseEncryptionKey = (...args) => {
-                    deviceWriteAdmitted = true;
-                    return send.apply(client, args);
-                  };
-                  return client;
+                ...keys, makeClient: clientFactory,
+                readConfig, assertCurrent, signal,
+                onProgress(progress) {
+                  if (progress.device === "key-uncertain") deviceWriteAdmitted = true;
                 },
-                readConfig, assertCurrent,
                 retryAfterReset: plan.recovery === "retry-after-reset",
                 retryProvisioning: plan.recovery === "retry-provisioning",
                 chooseMode: async () => plan.mode,
@@ -218,7 +213,9 @@ export function registerSetupAgent(api, deps = {}) {
             return result({ ...status, next: "Check channel activation. Ask the person to speak a short question and confirm they heard this Voice PE reply; audibility is unverified." });
           } catch (error) {
             // Never forward SDK/provider errors, which may contain credential material.
-            if (error instanceof SetupError) throw error;
+            // The core retains diagnostic causes for trusted front ends. Agent
+            // errors expose only its curated message, never nested SDK causes.
+            if (error instanceof SetupError) throw new SetupError(error.message);
             if (deviceWriteAdmitted) throw new SetupError(
               "ClawSat setup stopped after a key-write attempt. The device may hold the key. Check the current device list; if absent, use verify-only recovery with the retained key. Do not resend or delete it automatically.");
             if (error?.code === "file_lock_timeout" || error?.code === "file_lock_stale")

@@ -448,3 +448,12 @@ test("current authority is checked before credential creation and device send", 
     if (stopAt === 1) assert.ok(!app.events.includes("save"));
   }
 });
+
+test("an unconfirmed configuration commit retains its diagnostic cause", async () => {
+  const app = fixture({ commitError: true });
+  await assert.rejects(app.run(), error => {
+    assert.match(error.message, /configuration commit was not confirmed/);
+    assert.equal(error.cause?.message, "config write");
+    return true;
+  });
+});

@@ -5,7 +5,7 @@ import { registerSetupAgent } from "../src/setup-agent.mjs";
 const info = { name: "voice-test", macAddress: "aa:bb:cc:dd:ee:ff",
   projectName: "Nabu Casa.Home Assistant Voice PE", projectVersion: "26.4.0",
   esphomeVersion: "2026.3.2", apiEncryptionSupported: true, apiEncryptionProvisionable: true };
-function fixture({ legacy = false, retained = false, configDemotion = false, sendDemotion = false, sendExpiry = false, sendRevoke = false, hostname = info.name, deviceId = "voice-test", handshakeError } = {}) {
+function fixture({ legacy = false, retained = false, configDemotion = false, configFailure = false, sendDemotion = false, sendExpiry = false, sendRevoke = false, hostname = info.name, deviceId = "voice-test", handshakeError } = {}) {
   let factory, hook, live = true, time = 0;
   let record = retained ? { key: Buffer.alloc(32, 7).toString("base64"), id: deviceId, serverName: hostname } : undefined;
   let cfg = { other: { keep: true }, channels: { clawsat: { enabled: false, defaults: { keep: true }, devices: [] } } };
@@ -13,6 +13,7 @@ function fixture({ legacy = false, retained = false, configDemotion = false, sen
   const api = { on(name, fn, opts) { assert.equal(name, "before_tool_call"); assert.deepEqual(opts.matcher, ["clawsat_setup"]); hook = fn; },
     registerTool(value, opts) { factory = value; assert.equal(opts.workspaceAccess, false); },
     runtime: { config: { async mutateConfigFile({ mutate, writeOptions }) {
+      if (configFailure) throw Error("synthetic-nested-secret");
       const draft = structuredClone(cfg); mutate(draft); if (configDemotion) live = false; writeOptions.assertCurrent(); cfg = draft; events.push("append");
     } } } };
   const store = { withKeyLock: async (_, fn) => fn(), loadKey: async () => record,
@@ -193,4 +194,15 @@ test("all native approval variants fit even maximally escaped room/name/ID input
       if (recovery === "retry-provisioning") assert.match(prompt.description, /Provisioning retry; SAME key once/);
     }
   }
+});
+
+test("agent errors strip internal causes from a failed config commit", async () => {
+  const f = fixture({ configFailure: true }), p = await plan(f);
+  await assert.rejects(f.call({ action: "apply", planId: p.planId }), error => {
+    assert.match(error.message, /configuration commit was not confirmed/);
+    assert.equal(error.cause, undefined);
+    assert.ok(!error.message.includes("synthetic-nested-secret"));
+    return true;
+  });
+  assert.deepEqual(f.events, ["save", "send"]);
 });
