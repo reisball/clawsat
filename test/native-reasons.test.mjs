@@ -3,10 +3,11 @@ import { EventEmitter } from "node:events";
 import { test } from "node:test";
 import {
   ConnectionError, ConnectionLostError, ConnectionRefusedError, ConnectionTimeoutError,
-  EncryptionKeyInvalidError, EncryptionKeyMissingError, EncryptionRequiredError,
+  EncryptionKeyInvalidError, EncryptionKeyMissingError, EncryptionRequiredError, EspHomeClient,
   NoiseHandshakeError, PeerClosedDuringNoiseError,
   NegotiationFailedError, UnsupportedCapabilityError,
 } from "esphome-client";
+import { connectionReason } from "../src/connection-reason.mjs";
 import { runNativeDevice } from "../src/native.mjs";
 
 const privateText = "secret-PSK transcript 192.0.2.42 private-host";
@@ -20,7 +21,25 @@ for (let i = 0; i < 10; i++) deep = wrapped(deep);
 const unreadable = new Error(privateText);
 Object.defineProperty(unreadable, "code", { get() { throw new Error(privateText); } });
 
+const overriddenMap = new AggregateError([errno("ECONNREFUSED")], privateText);
+overriddenMap.errors.map = Array.prototype.slice;
+const overriddenMethods = new AggregateError([errno("ETIMEDOUT"), errno("ETIMEDOUT")], privateText);
+for (const method of ["map", "every", Symbol.iterator]) {
+  overriddenMethods.errors[method] = () => { throw new Error(privateText); };
+}
+const sparseLeading = new AggregateError([errno("ECONNREFUSED"), errno("ECONNREFUSED")], privateText);
+delete sparseLeading.errors[0];
+const sparseTrailing = new AggregateError([errno("ECONNREFUSED"), errno("ECONNREFUSED")], privateText);
+delete sparseTrailing.errors[1];
+const sparseEmpty = new AggregateError([errno("ECONNREFUSED")], privateText);
+delete sparseEmpty.errors[0];
+
 const cases = [
+  ["overridden map cannot return upstream error", overriddenMap, "connection-refused"],
+  ["overridden array methods are not invoked", overriddenMethods, "connection-timeout"],
+  ["sparse leading aggregate", sparseLeading, "unknown"],
+  ["sparse trailing aggregate", sparseTrailing, "unknown"],
+  ["sparse empty aggregate", sparseEmpty, "unknown"],
   ["TCP refusal", transport(errno("ECONNREFUSED")), "connection-refused"],
   ["TCP timeout", transport(errno("ETIMEDOUT")), "connection-timeout"],
   ["typed timeout", new ConnectionTimeoutError(privateText), "connection-timeout"],
@@ -134,3 +153,38 @@ test("shutdown does not log the cancellation reason", async () => {
     report() { assert.fail("shutdown logged a failure"); },
   });
 });
+
+// Test-only access to the pinned installed SDK's actual transport implementation:
+// the public client transportFactory passes its options through to Transport.open.
+// A socket stub emits only a connect error; it never opens a network connection.
+const { Transport } = await import(new URL("./transport.js", import.meta.resolve("esphome-client")));
+for (const [label, codes, expected] of [
+  ["timeout-first mixed", ["ETIMEDOUT", "ECONNREFUSED"], "unknown"],
+  ["refused-first mixed", ["ECONNREFUSED", "ETIMEDOUT"], "unknown"],
+  ["all timeout", ["ETIMEDOUT", "ETIMEDOUT"], "connection-timeout"],
+  ["all refused", ["ECONNREFUSED", "ECONNREFUSED"], "connection-refused"],
+]) {
+  test("installed SDK socket aggregate: " + label, async () => {
+    const aggregate = Object.assign(new AggregateError(codes.map(errno), privateText), { code: codes[0] });
+    const socket = new EventEmitter();
+    socket.destroy = () => { socket.destroyed = true; return socket; };
+    const client = new EspHomeClient({
+      host: "192.0.2.42", psk: Buffer.alloc(32, 1).toString("base64"), reconnect: false,
+      logger: { debug() {}, error() {}, info() {}, warn() {} },
+      transportFactory: (options) => Transport.open({ ...options, socketFactory() {
+        queueMicrotask(() => socket.emit("error", aggregate));
+        return socket;
+      } }),
+    });
+    try {
+      await assert.rejects(client.connect(), (error) => {
+        assert.ok(error instanceof (codes[0] === "ETIMEDOUT" ? ConnectionTimeoutError : ConnectionRefusedError));
+        assert.equal(error.cause, aggregate);
+        assert.equal(connectionReason(error), expected);
+        assert.equal(typeof connectionReason(error), "string");
+        return true;
+      });
+    } finally { client.disconnect(); }
+    assert.equal(socket.destroyed, true);
+  });
+}

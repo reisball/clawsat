@@ -4,16 +4,46 @@ import {
   UnsupportedCapabilityError,
 } from "esphome-client";
 
+const SAFE_REASONS = new Set([
+  "connection-refused", "connection-timeout", "connection-unreachable", "name-resolution-failed",
+  "noise-auth-failed", "encryption-key-invalid", "encryption-required", "hostname-mismatch",
+  "unsupported-protocol", "unsupported-capability", "unknown",
+]);
+
 // Only public esphome-client 2.1.0 types/tags and Node transport errnos.
 // Never match messages/class names, inspect addresses or serialize upstream errors.
 export function connectionReason(error) {
-  try { return classify(error, new Set(), 0); } catch { return "unknown"; }
+  try {
+    const reason = classify(error, new Set(), 0);
+    return typeof reason === "string" && SAFE_REASONS.has(reason) ? reason : "unknown";
+  } catch { return "unknown"; }
 }
 
 function classify(error, seen, depth) {
   if (!(error instanceof Error) && !(error instanceof DOMException)) return "unknown";
   if (depth >= 8 || seen.has(error)) return "unknown";
   seen.add(error);
+  // Node's multi-address errors can be wrapped by either ConnectionRefusedError
+  // or ConnectionTimeoutError: the SDK picks the type from the outer errno.
+  // Inspect all aggregate members first, never that order-dependent summary.
+  if (error instanceof AggregateError) {
+    const causes = error.errors;
+    if (!Array.isArray(causes)) return "unknown";
+    const length = causes.length;
+    if (length === 0 || length > 16) return "unknown";
+    let reason;
+    for (let i = 0; i < length; i++) {
+      // Do not call upstream array methods or accept holes/inherited members.
+      if (!Object.hasOwn(causes, i)) return "unknown";
+      const current = classify(causes[i], new Set(seen), depth + 1);
+      if (i === 0) reason = current;
+      else if (current !== reason) return "unknown";
+    }
+    return reason;
+  }
+  if (error instanceof ConnectionError && error.cause instanceof AggregateError) {
+    return classify(error.cause, seen, depth + 1);
+  }
   if (error instanceof ConnectionTimeoutError ||
       (error instanceof DOMException && error.name === "TimeoutError")) return "connection-timeout";
   if (error instanceof EncryptionKeyInvalidError) {
@@ -31,18 +61,6 @@ function classify(error, seen, depth) {
   if (error instanceof NegotiationFailedError && error.code === "API_MAJOR_OUT_OF_RANGE") return "unsupported-protocol";
   if (error instanceof UnsupportedCapabilityError) return "unsupported-capability";
 
-  // The SDK also uses ConnectionRefusedError for DNS/unreachable/unknown socket
-  // faults. Its class alone does NOT prove TCP refusal. Node's multi-address
-  // attempts can arrive as an AggregateError in that wrapper's cause.
-  if (error instanceof AggregateError && Array.isArray(error.errors) &&
-      error.errors.length > 0 && error.errors.length <= 16) {
-    const reasons = error.errors.map((cause) => classify(cause, new Set(seen), depth + 1));
-    return reasons.every((reason) => reason === reasons[0]) ? reasons[0] : "unknown";
-  }
-  if (error instanceof AggregateError) return "unknown";
-  if (error instanceof ConnectionError && error.cause instanceof AggregateError) {
-    return classify(error.cause, seen, depth + 1);
-  }
   if (error instanceof ConnectionError || !(error instanceof EspHomeError)) {
     switch (error.code) {
       case "ECONNREFUSED": return "connection-refused";

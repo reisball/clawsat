@@ -69,9 +69,12 @@ documented tags plus known Node TCP/DNS error codes, not message matching.
 The SDK's `ConnectionRefusedError` also wraps other socket failures, so that
 class alone is not treated as proof of TCP refusal. SDK connection wrappers
 retain their causes; Node multi-address aggregate causes are classified only
-when their members agree. Unknown, mixed, cyclic or excessive cause structures
-fall back to `unknown`. Peer closure or a generic handshake rejection does not
-imply an authentication failure.
+when every member is present and agrees, before considering the wrapper type or outer
+code. Mixed timeout/refusal attempts therefore remain `unknown` in either order.
+Unknown, sparse, mixed, cyclic or excessive cause structures fall back to
+`unknown`. Upstream array methods are not invoked; only a primitive string from
+the fixed reason vocabulary can leave classification. Peer closure or a generic
+handshake rejection does not imply an authentication failure.
 
 `device.refused` retains `outcome: "encrypted-api-audio-required"` and adds
 `reason: "encryption-required"` or `"unsupported-capability"` for its local
