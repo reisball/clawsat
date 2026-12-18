@@ -100,11 +100,18 @@ async function verified(makeClient, input, psk, pause) {
   return false;
 }
 
+// Callers must hold the managed-key lock for this entire operation, including
+// confirmation. Front ends provide target-specific consent via confirm; no
+// retained credential or failed authentication implicitly authorizes a resend.
 export async function onboardVoicePe(input, {
   makeClient, readConfig, append, loadKey, saveKey, ensureKeyDurable, chooseMode, confirm,
-  retryAfterReset = false,
+  retryAfterReset = false, retryProvisioning = false,
   generate = () => randomBytes(32).toString("base64"), pause = delay,
 }) {
+  if (retryAfterReset && retryProvisioning) {
+    throw new SetupError("Choose either provisioning recovery or reset recovery, not both. No request was sent.");
+  }
+  const retry = retryAfterReset || retryProvisioning;
   planDevice(await readConfig(), input);
   let retained;
   try { retained = await loadKey(input.mac); }
@@ -126,10 +133,10 @@ export async function onboardVoicePe(input, {
         + retained.id + " / " + retained.serverName + "). No request was sent. " + recovery);
     }
   }
-  if (retryAfterReset && !retained) {
+  if (retry && !retained) {
     throw new SetupError("There is no retained key for this device. No request was sent. " + recovery);
   }
-  if (retained && !retryAfterReset) {
+  if (retained && !retry) {
     if (!await confirm({ mode: "resume", input })) return { status: "cancelled" };
     await checkRetainedKey();
     outcome = "retained";
@@ -152,7 +159,7 @@ export async function onboardVoicePe(input, {
     const inspected = openClient(makeClient, input, bootstrapPsk);
     try { await probe(inspected); }
     finally { inspected.disconnect(); }
-    if (!await confirm({ mode, input, retryAfterReset })) return { status: "cancelled" };
+    if (!await confirm({ mode, input, retryAfterReset, retryProvisioning })) return { status: "cancelled" };
 
     planDevice(await readConfig(), input);
     // Don't retain a bootstrap session across a human prompt. A fresh probe
@@ -183,10 +190,10 @@ export async function onboardVoicePe(input, {
   }
 
   if (outcome === "rejected") {
-    throw new SetupError("The Voice PE rejected the key request. Configuration is unchanged and the protected key was retained. " + recovery);
+    throw new SetupError("The Voice PE rejected the key request. Configuration is unchanged and the protected key was retained. Explicit provisioning recovery can recheck this same device without a reset. " + recovery);
   }
-  if (retryAfterReset && outcome === "unknown") {
-    throw new SetupError("The reset retry write outcome is unknown. Configuration is unchanged and the protected key was retained. " + recovery);
+  if (retry && outcome === "unknown") {
+    throw new SetupError("The " + (retryAfterReset ? "reset" : "provisioning") + " retry write outcome is unknown. Configuration is unchanged and the protected key was retained. " + recovery);
   }
   if (!await verified(makeClient, input, key, pause)) {
     const message = outcome === "acknowledged" ? "The device acknowledged the key, but fresh encrypted verification failed."
