@@ -126,9 +126,11 @@ test("disconnect aborts a pending turn; late provider output cannot trigger play
 test("plaintext fallback never subscribes", async () => {
   const client = new Device();
   client.isEncrypted = false;
+  const stop = new AbortController();
   await runNativeDevice({
     device: { host: "127.0.0.1" }, psk: Buffer.alloc(32).toString("base64"),
-    signal: new AbortController().signal, makeClient: () => client, report() {},
+    signal: stop.signal, makeClient: () => client,
+    report(event) { if (event === "device.refused") stop.abort(); },
   });
   assert.deepEqual(client.frames, []);
 });
