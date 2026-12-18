@@ -19,6 +19,24 @@ For example:
 {"timestamp":"2026-01-01T12:00:00.000Z","level":"info","service":"clawsat","event":"turn.ended","message":"turn ended","deviceId":"lab-voice","turnId":"b40532c7-c520-42b6-813d-95829750ea91","outcome":"sent"}
 ```
 
+## Connection is not Assist ownership
+
+A `device.connected` event means the Noise connection is established and the
+Assist subscription was requested. Its `transport: "noise"` and
+`assistSubscription: "requested"` fields do not acknowledge subscription
+ownership, microphone availability or speaker playback. A real `turn.started`
+event is evidence that a voice request reached ClawSat, not that a reply was heard.
+
+The stock ESPHome 2026.3.2 protocol sends no subscription acknowledgement:
+[`subscribe_voice_assistant` returns void](https://github.com/esphome/esphome/blob/2026.3.2/esphome/components/api/api.proto#L63).
+If another client already owns Assist, the firmware only
+[logs and refuses the competing subscription](https://github.com/esphome/esphome/blob/2026.3.2/esphome/components/voice_assistant/voice_assistant.cpp#L421-L445).
+ClawSat cannot infer that condition from silence or evict the other owner.
+Release the previous Assist client, reconnect ClawSat, then speak a short question
+and confirm the reply is heard on the intended device. This protocol behavior is
+covered by an offline competing-owner fixture; hardware competition and audibility
+are separate acceptance checks, not proven by a connection log.
+
 ## Playback on the Voice PE speaker
 
 Set `playbackHost` to an explicit LAN IPv4 address and `playbackPort` to a
