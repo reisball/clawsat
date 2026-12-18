@@ -45,7 +45,7 @@ export async function runNativeDevice({
           minSpeechMs: device.minSpeechMs, rmsThreshold: device.rmsThreshold, report,
         });
         client.voiceAssistant.subscribe(VoiceAssistantSubscribeFlag.API_AUDIO);
-        report("device.connected", {});
+        report("device.connected", { transport: "noise", assistSubscription: "requested" });
         retryMs = 1000;
         await Promise.race([disconnected, stopped]);
         if (!signal.aborted) report("device.disconnected", {});
