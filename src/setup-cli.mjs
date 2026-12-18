@@ -36,7 +36,27 @@ async function runSetup(retryAfterReset, retryProvisioning) {
     return;
   }
   const terminal = createInterface({ input: stdin, output: stdout });
-  const ask = async (prompt) => (await terminal.question(prompt)).trim();
+  const cancellation = new AbortController();
+  const cancel = () => cancellation.abort();
+  // Readline close alone does not reject a pending question on EOF.
+  terminal.on("SIGINT", cancel);
+  terminal.on("close", cancel);
+  const progress = { key: "none", device: "none", config: "none" };
+  const outcome = () => [
+    progress.key === "retained" ? "The protected key was retained; do not delete or replace it."
+      : progress.key === "uncertain" ? "A protected key file may have been created; do not delete or replace it."
+        : "No protected key was created by this run.",
+    progress.device.startsWith("key-") ? "A device key request was attempted; do not assume the device is unpaired."
+      : progress.device === "contacted" ? "The device was contacted, but no device key request was sent."
+        : "No device was contacted.",
+    progress.config === "written" ? "Configuration was written; check the current device list before rerunning."
+      : progress.config === "uncertain" ? "The configuration commit was not confirmed; check the current device list before rerunning."
+        : "No configuration was written by this run.",
+  ].join(" ");
+  const ask = async (prompt) => {
+    cancellation.signal.throwIfAborted();
+    return (await terminal.question(prompt, { signal: cancellation.signal })).trim();
+  };
   const say = (line) => stdout.write(line + "\n");
   try {
     const { EspHomeClient } = await import("../dist/onboarding-sdk/index.js")
@@ -64,6 +84,7 @@ async function runSetup(retryAfterReset, retryProvisioning) {
       makeClient: (options) => new EspHomeClient(options),
       ...store,
       retryAfterReset, retryProvisioning, readConfig,
+      signal: cancellation.signal, onProgress: (change) => Object.assign(progress, change),
       append: (value) => mutateConfigFile({
         base: "source",
         afterWrite: { mode: "auto" },
@@ -106,12 +127,6 @@ async function runSetup(retryAfterReset, retryProvisioning) {
       if (error?.code === "file_lock_timeout" || error?.code === "file_lock_stale") {
         throw new SetupError("Another setup owns this device's credential lock or the lock needs operator attention. No second setup was started.");
       }
-      if (error instanceof ManagedKeyError && error.reason === "state-root-required") {
-        throw new SetupError("Setup requires an existing OpenClaw state directory, not a symlink. No device was contacted.");
-      }
-      if (error instanceof ManagedKeyError && error.reason === "unsafe-parent") {
-        throw new SetupError("OpenClaw's state and credentials directories must be owned by this user and not writable by group or others. No device was contacted.");
-      }
       throw error;
     });
     if (result.status === "added") {
@@ -119,10 +134,29 @@ async function runSetup(retryAfterReset, retryProvisioning) {
       say("Check that the gateway has applied the configuration and the channel is enabled.");
       say("Say the wake word and a short question. Confirm you hear the reply on this Voice PE; audibility has not been tested.");
     } else {
-      say("Setup cancelled; no device key or configuration was written.");
+      say("Setup cancelled. " + outcome() + ' Follow "If interrupted or unverified" in the Voice PE setup guide.');
     }
   } catch (error) {
-    stderr.write((error instanceof SetupError ? error.message : "ClawSat setup stopped unexpectedly. Check the current device list before rerunning.") + "\n");
+    const local = error instanceof ManagedKeyError ? error : error?.cause ?? error;
+    const reasons = {
+      "state-root-required": "Setup requires an existing OpenClaw state directory, not a symlink. Open the intended profile as its gateway OS user first.",
+      "unsafe-parent": "OpenClaw's state and credentials directories must be owned by this user and not writable by group or others. Have the gateway operator correct ownership and permissions.",
+      "not-private": "The ClawSat credential directory or key file is not private or is not a regular directory/file. Have the gateway operator inspect credentials/clawsat: directories require mode 0700 and key files mode 0600; preserve existing keys and reject links.",
+      "unreadable": "The protected ClawSat key cannot be read. Have the gateway operator restore access or a protected backup; do not replace the key.",
+      "invalid-record": "The protected ClawSat key record is invalid. Have the gateway operator inspect or restore the protected backup; do not replace the key.",
+    };
+    const permissions = ["EACCES", "EPERM", "EROFS"].includes(local?.code);
+    const message = cancellation.signal.aborted ? "Setup cancelled (input closed or interrupted)."
+      : reasons[local?.reason] ?? (permissions
+        ? "Setup cannot access or write the local OpenClaw profile (permissions or read-only filesystem). Have the gateway operator restore access for this OS user."
+        : error instanceof SetupError ? error.message : "ClawSat setup stopped unexpectedly.");
+    stderr.write(message + " " + outcome()
+      + (cancellation.signal.aborted && progress.key !== "none"
+        ? ' Follow "If interrupted or unverified" in the Voice PE setup guide.' : "") + '\n');
     process.exitCode = 1;
-  } finally { terminal.close(); }
+  } finally {
+    terminal.off("SIGINT", cancel);
+    terminal.off("close", cancel);
+    terminal.close();
+  }
 }

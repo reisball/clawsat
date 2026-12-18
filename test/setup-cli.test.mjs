@@ -1,22 +1,40 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
+import { chmod, mkdir, mkdtemp, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 const symbol = Symbol.for("clawsat.cli.fixture");
 const state = "globalThis[Symbol.for('clawsat.cli.fixture')]";
 const mocks = {
   "node:process": `export const stdin = {isTTY: true};
     export const stdout = {isTTY: true, write: line => ${state}.output.push(line)};
-    export const stderr = {write: line => { throw Error(line) }};`,
-  "node:readline/promises": `export const createInterface = () => ({
-    question: async prompt => ${state}.ask(prompt), close() {}
-  });`,
+    export const stderr = {write: line => ${state}.errors.push(line)};`,
+  "node:readline/promises": `
+    import {createInterface as native} from "node:readline/promises";
+    import {PassThrough} from "node:stream";
+    export const createInterface = () => {
+      const input = new PassThrough();
+      const terminal = native({input, output: new PassThrough()});
+      const question = terminal.question.bind(terminal);
+      ${state}.interrupt = kind => kind === "eof" ? input.end() : terminal.emit("SIGINT");
+      terminal.question = (prompt, options) => {
+        if (${state}.cancelPrompt?.(prompt)) {
+          const pending = question(prompt, options);
+          queueMicrotask(() => ${state}.interrupt(${state}.cancelKind));
+          return pending;
+        }
+        return Promise.resolve(${state}.ask(prompt));
+      };
+      return terminal;
+    };`,
   "openclaw/plugin-sdk/config-mutation": `
     export const readConfigFileSnapshotForWrite = async () => ({snapshot: {exists: true, valid: true, sourceConfig: ${state}.config}});
     export const mutateConfigFile = async ({mutate}) => {
-      ${state}.events.push("append"); mutate(${state}.config);
+      ${state}.events.push("append"); mutate(${state}.config); ${state}.onAppend?.();
     };`,
-  "./managed-key.mjs": `export class ManagedKeyError extends Error {}
+  "./managed-key.mjs": `export class ManagedKeyError extends Error { constructor(reason) {super(reason); this.reason = reason;} }
     export const managedKeyStore = () => ${state}.store;`,
   "../dist/onboarding-sdk/index.js": `export class EspHomeClient {
     constructor(options) { return ${state}.makeClient(options); }
@@ -34,17 +52,19 @@ after(() => { hooks.deregister(); delete globalThis[symbol]; });
 const { registerSetupCli } = await import("../src/setup-cli.mjs");
 
 function cliFixture(mode, approve) {
+  process.exitCode = 0;
   const events = [], output = [], registered = [];
   const key = Buffer.alloc(32, 27).toString("base64");
   const mac = "123456789abc";
   let applied = false, locked = false, action;
   const answers = ["192.168.3.20", "voice-fixture", mac, "kitchen", "Kitchen", mode === "modern" ? "1" : "2"];
   const f = {
-    events, output, config: { channels: { clawsat: { playbackHost: "192.168.3.10", playbackPort: 8744, devices: [] } } },
+    events, output, errors: [], config: { channels: { clawsat: { playbackHost: "192.168.3.10", playbackPort: 8744, devices: [] } } },
     ask(prompt) {
       if (!answers.length) {
-        assert.match(prompt, new RegExp("RETRY PROVISIONING " + (mode === "modern" ? "PAIR" : "SEND PLAINTEXT") + " " + mac));
-        return approve ? "RETRY PROVISIONING " + (mode === "modern" ? "PAIR" : "SEND PLAINTEXT") + " " + mac : "PAIR " + mac;
+        const prefix = f.flags?.retryAfterReset ? "RESET CONFIRMED " : "RETRY PROVISIONING ";
+        assert.match(prompt, new RegExp(prefix + (mode === "modern" ? "PAIR" : "SEND PLAINTEXT") + " " + mac));
+        return approve ? prefix + (mode === "modern" ? "PAIR" : "SEND PLAINTEXT") + " " + mac : "PAIR " + mac;
       }
       return answers.shift();
     },
@@ -87,7 +107,9 @@ function cliFixture(mode, approve) {
     action(callback) { action = callback; return this; },
   };
   registerSetupCli({registerCli: callback => callback({program: builder})});
-  return { ...f, registered, run: () => action({retryProvisioning: true}) };
+  f.registered = registered;
+  f.run = (flags = {retryProvisioning: true}) => { f.flags = flags; return action(flags); };
+  return f;
 }
 
 test("CLI recovery retains lock, checks twice and requires mode/MAC-specific explicit consent", async () => {
@@ -102,5 +124,178 @@ test("CLI recovery retains lock, checks twice and requires mode/MAC-specific exp
       if (mode === "legacy") assert.match(cli.output.join(""), /IN PLAINTEXT/);
       assert.equal(cli.config.channels.clawsat.devices.length, approve ? 1 : 0);
     }
+  }
+});
+
+test("EOF and Ctrl-C at every input and first-key consent prompt terminate without writes", {timeout: 5000}, async () => {
+  for (const kind of ["eof", "interrupt"]) {
+    for (const target of ["LAN IPv4:", "hostname", "MAC:", "device ID", "Room name", "playback IPv4", "playback port", "Mode", "to proceed"]) {
+      const cli = cliFixture("legacy", true);
+      cli.config.channels.clawsat = {devices: []};
+      cli.store.loadKey = async () => undefined;
+      const answers = ["192.168.3.20", "voice-fixture", "123456789abc", "kitchen", "Kitchen", "192.168.3.10", "8744", "2"];
+      cli.ask = () => answers.shift();
+      cli.cancelKind = kind;
+      cli.cancelPrompt = prompt => prompt.includes(target);
+      await cli.run({});
+      const message = cli.errors.join("");
+      assert.match(message, /Setup cancelled.*input closed or interrupted/);
+      assert.match(message, /No protected key was created by this run/);
+      assert.match(message, /No configuration was written/);
+      assert.equal(cli.events.includes("send"), false);
+      assert.equal(cli.events.includes("append"), false);
+      assert.equal(process.exitCode, 1);
+    }
+  }
+  process.exitCode = 0;
+});
+
+test("cancelled retained-key mode and both recovery flags preserve retained state", async () => {
+  for (const kind of ["eof", "interrupt", "decline"]) {
+    for (const flags of [{}, {retryProvisioning: true}, {retryAfterReset: true}]) {
+      const cli = cliFixture("legacy", false);
+      cli.cancelKind = kind;
+      cli.cancelPrompt = prompt => kind !== "decline" && prompt.includes("to proceed");
+      cli.ask = prompt => {
+        if (prompt.includes("to proceed")) return "cancel";
+        return ["192.168.3.20", "voice-fixture", "123456789abc", "kitchen", "Kitchen", "2"][cli.answerIndex = (cli.answerIndex ?? -1) + 1];
+      };
+      await cli.run(flags);
+      assert.match([...cli.errors, ...cli.output].join(""), /protected key was retained/);
+      assert.equal(cli.events.includes("send"), false);
+      assert.equal(cli.events.includes("append"), false);
+    }
+  }
+  process.exitCode = 0;
+});
+
+test("interruption during save, key send and config commit reports actual write boundaries", async () => {
+  for (const boundary of ["save", "send", "append", "uncertain-append", "uncertain-save"]) {
+    const cli = cliFixture("legacy", true);
+    let record;
+    cli.store.loadKey = async () => record;
+    cli.store.saveKey = async (_mac, value) => {
+      record = value;
+      cli.events.push("save");
+      if (boundary.includes("save")) cli.interrupt("interrupt");
+      if (boundary === "uncertain-save") throw Error("secret must not appear");
+    };
+    cli.ask = prompt => {
+      if (prompt.includes("to proceed")) return "SEND PLAINTEXT 123456789abc";
+      return ["192.168.3.20", "voice-fixture", "123456789abc", "kitchen", "Kitchen", "2"][cli.answerIndex = (cli.answerIndex ?? -1) + 1];
+    };
+    cli.makeClient = options => ({
+      isEncrypted: options.psk !== null,
+      connect: async () => {},
+      disconnect: () => cli.events.push("disconnect"),
+      deviceInfo: () => ({name: "voice-fixture", macAddress: "123456789abc", projectName: "Nabu Casa.Home Assistant Voice PE",
+        projectVersion: "26.4.0", esphomeVersion: "2026.3.2", apiEncryptionSupported: true}),
+      capabilities: () => ({voiceAssistant: {apiAudio: true}}),
+      setNoiseEncryptionKey: async () => {
+        cli.events.push("send");
+        if (boundary === "send") { cli.interrupt("interrupt"); throw Error("secret must not appear"); }
+        return true;
+      },
+    });
+    cli.onAppend = () => {
+      cli.interrupt("interrupt");
+      if (boundary === "uncertain-append") throw Error("secret must not appear");
+    };
+    await cli.run({});
+    const message = cli.errors.join("");
+    assert.match(message, /Setup cancelled/);
+    assert.doesNotMatch(message, /secret must not appear|no device key or configuration was written/);
+    assert.ok(record);
+    if (boundary === "uncertain-save") assert.match(message, /key file may have been created/);
+    else assert.match(message, /protected key was retained/);
+    if (boundary.includes("save")) {
+      assert.equal(cli.events.includes("send"), false);
+      assert.match(message, /no device key request was sent/);
+    } else assert.match(message, /device key request was attempted/);
+    if (boundary === "append") assert.match(message, /Configuration was written/);
+    else if (boundary === "uncertain-append") assert.match(message, /configuration commit was not confirmed/);
+    else assert.equal(cli.events.includes("append"), false);
+  }
+  process.exitCode = 0;
+});
+
+test("local credential categories never leak raw errors or suggest device configuration", async () => {
+  const {ManagedKeyError} = await import(mocksUrl("./managed-key.mjs"));
+  for (const reason of ["not-private", "unsafe-parent", "state-root-required", "unreadable", "invalid-record"]) {
+    const cli = cliFixture("legacy", true);
+    cli.store.withKeyLock = async () => { throw new ManagedKeyError(reason); };
+    await cli.run({});
+    assert.match(cli.errors.join(""), /gateway operator|intended profile/);
+    assert.match(cli.errors.join(""), /No device was contacted/);
+    assert.doesNotMatch(cli.errors.join(""), /unexpectedly|device list/);
+  }
+  for (const code of ["EACCES", "EPERM", "EROFS"]) {
+    const cli = cliFixture("legacy", true);
+    cli.store.withKeyLock = async () => { throw Object.assign(Error("sensitive path"), {code}); };
+    await cli.run({});
+    assert.match(cli.errors.join(""), /permissions or read-only filesystem/);
+    assert.doesNotMatch(cli.errors.join(""), /sensitive path/);
+  }
+  process.exitCode = 0;
+});
+function mocksUrl(specifier) { return "data:text/javascript," + encodeURIComponent(mocks[specifier]); }
+
+test("real group-readable credential directory is actionable and unchanged without device contact",
+  {skip: process.platform === "win32"}, async (t) => {
+    const sdk = {
+      "file-lock": "export const withFileLock = (_path, _options, run) => run()",
+      "secret-file": "export const createSecretFileAtomic = () => {}; export const readSecretFile = () => {};",
+      "state-paths": "export const resolveStateDir = () => {throw Error('explicit root required')}",
+    };
+    const storageHooks = registerHooks({
+      resolve(specifier, context, next) {
+        const name = specifier.replace(/^openclaw\/plugin-sdk\//u, "");
+        if (context.parentURL?.endsWith("/src/managed-key.mjs") && Object.hasOwn(sdk, name)) {
+          return {shortCircuit: true, url: "data:text/javascript," + encodeURIComponent(sdk[name])};
+        }
+        return next(specifier, context);
+      },
+    });
+    let managedKeyStore;
+    try { ({managedKeyStore} = await import("../src/managed-key.mjs")); }
+    finally { storageHooks.deregister(); }
+    const root = await mkdtemp(join(tmpdir(), "clawsat-cli-permissions-"));
+    t.after(() => rm(root, {recursive: true, force: true}));
+    await mkdir(join(root, "credentials"), {mode: 0o700});
+    const directory = join(root, "credentials", "clawsat");
+    await mkdir(directory, {mode: 0o700});
+    await chmod(directory, 0o750);
+    const cli = cliFixture("legacy", true);
+    cli.store = managedKeyStore(root);
+    await cli.run({});
+    assert.match(cli.errors.join(""), /credential directory or key file is not private/);
+    assert.match(cli.errors.join(""), /0700.*0600/);
+    assert.match(cli.errors.join(""), /No device was contacted/);
+    assert.deepEqual(cli.events, []);
+    assert.equal((await stat(directory)).mode & 0o777, 0o750);
+    process.exitCode = 0;
+});
+
+test("Windows keeps its early rejection before opening prompts or key storage", async () => {
+  const descriptor = Object.getOwnPropertyDescriptor(process, "platform");
+  try {
+    Object.defineProperty(process, "platform", {value: "win32"});
+    const cli = cliFixture("legacy", true);
+    cli.ask = () => assert.fail("Windows must not prompt");
+    cli.store.withKeyLock = () => assert.fail("Windows must not access the store");
+    await cli.run({});
+    assert.match(cli.errors.join(""), /requires a Linux or macOS gateway.*No device was contacted/);
+    assert.deepEqual(cli.events, []);
+    assert.equal(cli.interrupt, undefined);
+  } finally { Object.defineProperty(process, "platform", descriptor); process.exitCode = 0; }
+});
+
+test("legacy and modern reset recovery retain the same key and consent token", async () => {
+  for (const mode of ["modern", "legacy"]) {
+    const cli = cliFixture(mode, true);
+    await cli.run({retryAfterReset: true});
+    assert.deepEqual(cli.events, ["probe", "probe", "sync", "send", "verify", "append"]);
+    assert.match(cli.output.join(""), /physically factory-reset/);
+    assert.equal(cli.errors.length, 0);
   }
 });
