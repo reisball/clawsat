@@ -76,12 +76,24 @@ function normalizeIp(address) {
 }
 
 function rangeFor(value, length) {
-  if (value === undefined) return [0, length - 1, false];
-  const match = /^bytes=(\d{1,12})-(\d{0,12})$/.exec(value);
-  if (!match) return null;
-  const from = Number(match[1]);
-  const end = Math.min(match[2] ? Number(match[2]) : length - 1, length - 1);
-  return from > end ? null : [from, end, true];
+  const full = [0, length - 1, false];
+  if (value === undefined) return full;
+  // RFC 9110 permits ignoring unsupported or invalid forms. This server
+  // supports one byte range, not multipart responses. Bound parsing by the
+  // HTTP header-size limit, and use BigInt to avoid integer overflow.
+  const match = /^bytes=(\d*)-(\d*)$/i.exec(value);
+  if (!match || (!match[1] && !match[2])) return full;
+  const size = BigInt(length);
+  if (!match[1]) {
+    const suffix = BigInt(match[2]);
+    if (suffix === 0n) return null;
+    return [Number(suffix >= size ? 0n : size - suffix), length - 1, true];
+  }
+  const from = BigInt(match[1]);
+  const end = match[2] ? BigInt(match[2]) : size - 1n;
+  if (match[2] && from > end) return full;
+  if (from >= size) return null;
+  return [Number(from), Number(end < size ? end : size - 1n), true];
 }
 
 // Bind to an explicit LAN IP, not all interfaces. Serve only in-memory
@@ -118,7 +130,7 @@ export async function startPlaybackServer({ host, port, ttlMs = 45_000 }) {
       res.writeHead(404, headers).end();
       return;
     }
-    const range = rangeFor(req.headers.range, clip.audio.length);
+    const range = rangeFor(req.method === "GET" ? req.headers.range : undefined, clip.audio.length);
     if (!range) {
       res.writeHead(416, { ...headers, "Content-Range": "bytes */" + clip.audio.length }).end();
       return;
