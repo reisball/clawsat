@@ -78,3 +78,19 @@ handshake, retry, and post-disconnect cleanup time do not count as stable uptime
 This is a transport-lifetime policy, not proof of Assist ownership or audibility.
 Retry state is independent per device, and shutdown interrupts pending waits.
 The threshold is internal, not an additional user configuration setting.
+
+## Playback HTTP ranges
+
+The speaker endpoint supports a single byte range on GET: `bytes=start-end`,
+`bytes=start-`, or `bytes=-suffixLength`. Satisfiable ranges return 206 with
+Content-Range; a valid range outside the clip (including a zero-length suffix)
+returns 416. End offsets and suffix lengths are safely clipped to the file.
+HEAD ignores Range and returns the full representation headers without a body.
+
+Following [RFC 9110, section 14.2](https://www.rfc-editor.org/rfc/rfc9110.html#section-14.2),
+unknown units are ignored. Unsupported multipart and malformed byte ranges are
+also ignored: they receive a normal full 200 response, not multipart output.
+Header-size, peer, URL-expiry, connection and transfer limits still apply.
+Offline contract tests cover these cases, including large integer offsets.
+Which Range forms the tested Voice PE firmware uses has not been measured;
+these interoperability checks do not establish a hardware playback defect.
