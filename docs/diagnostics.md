@@ -67,3 +67,14 @@ A refused unencrypted or API-audio-incompatible connection is never subscribed.
 ClawSat disconnects it and retries that device independently with bounded
 backoff until shutdown. Refusal does not permanently stop a satellite while
 other configured devices are running.
+
+Each device starts with a 1-second reconnect delay, doubling after every failed,
+refused, or short-lived connection up to 30 seconds (1, 2, 4, 8, 16, 30, 30, …).
+Only an encrypted API-audio session that lasts at least 30 seconds after the
+handshake resets the next delay to 1 second. This fixed threshold spans a full
+maximum-backoff interval: a brief successful handshake is not recovery, while a
+sustained connection restores fast retries. Elapsed time uses a monotonic clock;
+handshake, retry, and post-disconnect cleanup time do not count as stable uptime.
+This is a transport-lifetime policy, not proof of Assist ownership or audibility.
+Retry state is independent per device, and shutdown interrupts pending waits.
+The threshold is internal, not an additional user configuration setting.
