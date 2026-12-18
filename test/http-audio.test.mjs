@@ -161,6 +161,8 @@ test("a stalled JSON response is bounded by the request deadline", async (t) => 
   });
   const result = await fixture(url, { requestMs: 200, timeoutMs: 1000 }).play({}, new AbortController().signal);
   assert.equal(result.state, "outcome_unknown");
+  assert.equal(result.errorCode, "transport_or_receipt_error",
+    "the per-request deadline must fire before the overall output budget");
   assert.deepEqual(calls, ["POST", "GET"]);
 });
 
@@ -168,5 +170,7 @@ test("pending HTTP output settles on its own request budget without replay", asy
   const { url, calls } = await receiver(t, () => {});
   const result = await fixture(url, { requestMs: 20, timeoutMs: 100 }).play({}, new AbortController().signal);
   assert.equal(result.state, "outcome_unknown");
+  assert.equal(result.errorCode, "transport_or_receipt_error",
+    "the per-request deadline must fire before the overall output budget");
   assert.deepEqual(calls, ["POST"]);
 });
