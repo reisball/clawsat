@@ -4,6 +4,7 @@
 
 ### Added
 
+- Run HTTP-only accounts without a local playback address, port or listener. Mixed accounts open the shared server only for usable local speakers (#33).
 - Inspect a Wi-Fi-connected Voice PE from an owner conversation and review a one-time native approval with [agent-guided setup](docs/agent-setup.md) (#3).
 - Recover an explicitly rejected first key with [`--retry-provisioning`](docs/voice-pe-setup.md#explicitly-rejected-first-key) after fresh identity and provisioning checks. The existing key is reused (#8).
 - Find setup, device settings, recovery and release differences in the [documentation index](docs/README.md) and [configuration reference](docs/configuration.md) (#29, #30, #31).

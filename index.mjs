@@ -21,12 +21,18 @@ const meta = {
 };
 
 function configured(account) {
-  return isIPv4(account.playbackHost) && account.playbackHost !== "0.0.0.0"
-    && Number.isInteger(account.playbackPort) && account.playbackPort > 0 && account.playbackPort <= 65535
-    && Array.isArray(account.devices) && account.devices.length > 0 && account.devices.length <= 4
-    && new Set(account.devices.map((d) => d?.host)).size === account.devices.length
-    && new Set(account.devices.map((d) => d?.id)).size === account.devices.length
-    && account.devices.every((d) => DEVICE_ID.test(d?.id)
+  const { devices, playbackHost, playbackPort } = account;
+  if (!Array.isArray(devices) || !devices.length || devices.length > 4) return false;
+  const needsPlayback = devices.some(d => d?.output !== "http");
+  if (needsPlayback || playbackHost !== undefined) {
+    if (!isIPv4(playbackHost) || playbackHost === "0.0.0.0") return false;
+  }
+  if (needsPlayback || playbackPort !== undefined) {
+    if (!Number.isInteger(playbackPort) || playbackPort < 1 || playbackPort > 65535) return false;
+  }
+  return new Set(devices.map((d) => d?.host)).size === devices.length
+    && new Set(devices.map((d) => d?.id)).size === devices.length
+    && devices.every((d) => d && DEVICE_ID.test(d.id ?? "")
       && isIPv4(d.host) && d.host !== "0.0.0.0" && typeof d.serverName === "string"
       && d.serverName.length > 0 && (d.managedKeyMac === undefined
         ? /^[A-Z][A-Z0-9_]{0,79}$/.test(d.pskEnv ?? "")
@@ -82,7 +88,10 @@ const plugin = {
       const shutdown = new AbortController();
       const signal = AbortSignal.any([ctx.abortSignal, shutdown.signal]);
       signal.throwIfAborted();
-      const playback = await startPlaybackServer({ host: ctx.account.playbackHost, port: ctx.account.playbackPort });
+      // A configured local speaker may have been skipped during credential loading.
+      const playback = usableRoutes.some(({ externalAudio }) => !externalAudio)
+        ? await startPlaybackServer({ host: ctx.account.playbackHost, port: ctx.account.playbackPort })
+        : undefined;
       const pluginRuntime = runtime;
       const jobs = usableRoutes.map(({ device, route, psk, externalAudio }) => runNativeDevice({
         device, psk, signal, playback, externalAudio, encode: encodeAnnouncement,
@@ -104,7 +113,7 @@ const plugin = {
       try { await Promise.all(jobs); }
       finally {
         shutdown.abort();
-        try { await playback.close(); } finally { await Promise.allSettled(jobs); }
+        try { await playback?.close(); } finally { await Promise.allSettled(jobs); }
       }
     },
   },

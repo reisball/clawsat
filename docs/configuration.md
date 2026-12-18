@@ -10,11 +10,11 @@ Enable the installed plugin under `plugins.entries.clawsat.enabled`. Put device 
 | --- | --- | --- |
 | `enabled` | Boolean | Must be `true` to start. Guided setup enables the channel if unset and preserves an explicit `false`. |
 | `playbackHost` | Gateway LAN IPv4 | Bind to a specific local interface. `0.0.0.0` is rejected. |
-| `playbackPort` | Integer 1–65535 | Free TCP port on the Gateway. Guided setup suggests 8744. Manual configuration requires a value. |
+| `playbackPort` | Integer 1–65535 | Free TCP port on the Gateway. Guided setup suggests 8744. Required for local speakers. |
 | `devices` | Array of 1–4 devices | Each device needs a unique ID and IPv4 address. |
 | `defaults` | Optional object | Sets the five shared [voice options](#voice-options). |
 
-The account opens a single playback listener even when all devices use HTTP output. A bind error prevents account startup. Only devices with local output need to fetch audio from this listener.
+If any configured device uses `voice_pe` or omits `output`, both playback settings are required. On an HTTP-only account you can omit both. Any supplied values must still be valid. The development build opens a single shared listener only when at least one local device has usable credentials. A bind error then prevents startup.
 
 ## Device settings
 

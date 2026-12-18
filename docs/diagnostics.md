@@ -8,7 +8,7 @@ Start with the last observable event for the affected device. A successful conne
 
 | Last observation | What to check next |
 | --- | --- |
-| The account never starts | Run `openclaw config validate`. Check plugin and channel enablement, distinct device routes, usable credentials and a free local playback port, including for HTTP-only setups. |
+| The account never starts | Run `openclaw config validate`. Check plugin and channel enablement, distinct device routes, usable credentials and, for local speakers, a free playback port. |
 | One device is missing | Look for [credential warnings](#unavailable-device-credentials). Check the Gateway service environment and selected profile. |
 | `device.connect_failed` or `device.refused` | Match the [connection reason](#safe-connection-failure-reasons) to the device address, hostname, Noise key or API capabilities. |
 | `device.connected` without `turn.started` | Check [Assist ownership](#connection-is-not-assist-ownership), the wake word and microphone. |

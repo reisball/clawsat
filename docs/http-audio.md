@@ -14,7 +14,9 @@ Use an external receiver when the answer should play on another speaker. The Voi
 
 ## ClawSat configuration
 
-Merge these fields into one existing device. Remove `externalAudio` when switching back to the local speaker. Keep `playbackHost` and `playbackPort` configured even on an HTTP-only account. The Gateway [still opens the local listener](https://github.com/reisball/clawsat/issues/33), and a busy port prevents startup.
+Merge these fields into one existing device. In the development build, you can omit `playbackHost` and `playbackPort` when **every** device uses HTTP. No local listener opens, even if valid settings remain from a previous setup. Release v0.1.1 still needs both settings and a free port.
+
+To switch one device back to the Voice PE speaker, remove `externalAudio`, set `output` to `voice_pe` and supply both playback settings on the channel.
 
 ```json
 {

@@ -17,7 +17,7 @@ npm view openclaw@2026.12.3 engines.node
 
 Replace the version in the last command with the installed OpenClaw release. The [2026.11.10](https://registry.npmjs.org/openclaw/2026.11.10) and [2026.12.3](https://registry.npmjs.org/openclaw/2026.12.3) packages both specify `>=24.16.0 <25 || >=26.1.0`. Node 24.16.0 is one compatible example. The Gateway service must also see FFmpeg and the correct Node executable.
 
-Choose a stable LAN IPv4 address on the Gateway and a free TCP port, typically 8744. For local replies, allow the satellite to reach that port directly. The Gateway connects to the device on TCP 6053 by default. Keep these connections on the trusted LAN.
+For guided setup or local playback, choose a stable LAN IPv4 address on the Gateway and a free TCP port, typically 8744. [HTTP-only configurations](http-audio.md#clawsat-configuration) can omit both on the development build. For local replies, allow the satellite to reach that port directly. The Gateway connects to the device on TCP 6053 by default. Keep these connections on the trusted LAN.
 
 ## 2. Choose one setup path
 

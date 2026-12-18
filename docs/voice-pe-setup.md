@@ -22,7 +22,7 @@ Skip Wi-Fi enrollment if the satellite is already online. A new Voice PE does no
 openclaw clawsat setup
 ```
 
-Enter the device's IPv4 address, hostname without `.local`, MAC, a unique [device ID](configuration.md#device-settings) and a room. Use literal room text without environment templates. For the first device, supply the Gateway's LAN IPv4 address and a free playback port. Press Enter to accept 8744. Later additions reuse the configured playback settings.
+Enter the device's IPv4 address, hostname without `.local`, MAC, a unique [device ID](configuration.md#device-settings) and a room. Use literal room text without environment templates. Guided setup adds a local speaker. It reuses existing playback settings and asks for any missing Gateway LAN IPv4 address or playback port, including when adding the first local speaker to an HTTP-only account. Press Enter to accept port 8744.
 
 ## 3. Choose the pairing mode
 
