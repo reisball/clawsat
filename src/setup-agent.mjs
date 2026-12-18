@@ -62,15 +62,12 @@ export function registerSetupAgent(api, deps = {}) {
     return {
       title: "ClawSat: approve this device and configuration",
       description: [
-        `Target ${input.host} / ${input.serverName} / reported MAC ${input.mac}; ID ${input.id}; room ${input.location}.`,
-        `Playback ${input.playbackHost}:${input.playbackPort}; mode ${mode}; recovery ${recovery ?? "new"}.`,
-        "Identity is device-reported, not independently authenticated. Physically identify this Voice PE on your trusted LAN.",
-        mode === "legacy" ? "FIRST KEY IN PLAINTEXT: observers or spoofers can learn the key or impersonate the device."
-          : mode === "modern" ? "Zero-PSK Noise does not authenticate the bootstrap peer; interception remains possible."
-            : "Verify the retained key only; no device key write.",
-        recovery === "retry-after-reset" ? "You confirm physically factory-resetting this SAME device and rejoining Wi-Fi. Resend the SAME retained key once."
-          : recovery === "retry-provisioning" ? "Recheck first-key support and resend the SAME retained key once, without a reset." : "",
-        "Append only after fresh encrypted verification; existing configuration is preserved.",
+        mode === "legacy" ? "legacy PLAINTEXT key: LAN spies/spoofers can steal key."
+          : mode === "modern" ? "modern zero-PSK: unauthenticated peer." : "Verify only; no key write.",
+        recovery === "retry-after-reset" ? "RESET confirmed; SAME key once."
+          : recovery === "retry-provisioning" ? "Provisioning retry; SAME key once." : "",
+        `IP ${input.host}; name ${input.serverName}; MAC ${input.mac}; ID ${input.id}; Room ${JSON.stringify(input.location)}; audio ${input.playbackHost}:${input.playbackPort}.`,
+        "Reported identity.",
       ].filter(Boolean).join(" "),
       severity: mode === "resume" ? "warning" : "critical",
       allowedDecisions: ["allow-once", "deny"],
@@ -81,7 +78,20 @@ export function registerSetupAgent(api, deps = {}) {
     if (ctx.requester?.senderIsOwner !== true) return { block: true, blockReason: "Owner required." };
     try {
       argsFor(event.params);
-      if (event.params.action === "apply") return { requireApproval: approval(lookup(plans, event.params.planId)) };
+      if (event.params.action === "apply") {
+        const plan = lookup(plans, event.params.planId);
+        // Only resolution of THIS native prompt admits apply. A different hook's
+        // earlier approval must not stand in for the target/plaintext/reset consent.
+        const resolution = { callId: event.toolCallId ?? ctx.toolCallId };
+        plan.resolution = resolution;
+        return { requireApproval: {
+          ...approval(plan),
+          onResolution(decision) {
+            if (plans.get(event.params.planId) === plan && plan.resolution === resolution)
+              resolution.decision = decision;
+          },
+        } };
+      }
     } catch { return { block: true, blockReason: "Invalid or expired setup plan. Inspect and plan again." }; }
   }, { matcher: [NAME] });
 
@@ -96,11 +106,10 @@ export function registerSetupAgent(api, deps = {}) {
         parameters: { type: "object", properties: fields, required: ["action"], additionalProperties: false },
         async execute(_callId, args, signal) {
           argsFor(args);
-          let activePlan;
+          let deviceWriteAdmitted = false;
           const assertCurrent = () => {
             signal?.throwIfAborted();
             ctx.assertInvocationCurrent();
-            if (activePlan && now() >= activePlan.expires) fail("Setup plan expired; inspect and plan again.");
           };
           assertCurrent();
           try {
@@ -166,9 +175,13 @@ export function registerSetupAgent(api, deps = {}) {
             }
             const plan = lookup(plans, args.planId);
             if (plan.owner !== owner) fail("Plan in this owner conversation first.");
-            // Native before_tool_call approval gates execution. No plugin approval token.
+            const resolution = plan.resolution;
+            plan.resolution = undefined;
+            if (resolution?.decision !== "allow-once" || (resolution.callId && resolution.callId !== _callId))
+              fail("This setup invocation requires its own resolved native approval.");
+            // Expiry is enforced by lookup at admission only. Once admitted, keep
+            // authority/cancellation guards, not an arbitrary mid-send TTL cutoff.
             // Consume before waiting for a lock so parallel/replayed calls fail closed.
-            activePlan = plan;
             plans.delete(args.planId);
             const keys = await store();
             assertCurrent();
@@ -178,7 +191,15 @@ export function registerSetupAgent(api, deps = {}) {
               if (plan.mode !== "resume" && !plan.recovery && retained) fail("A retained key appeared; inspect verify-only recovery instead.");
               if ((plan.mode === "resume" || plan.recovery) && !retained) fail("The retained key disappeared. Stop recovery.");
               return onboardVoicePe(plan.input, {
-                ...keys, makeClient: clientFactory,
+                ...keys, makeClient: (opts) => {
+                  const client = clientFactory(opts);
+                  const send = client.setNoiseEncryptionKey;
+                  client.setNoiseEncryptionKey = (...args) => {
+                    deviceWriteAdmitted = true;
+                    return send.apply(client, args);
+                  };
+                  return client;
+                },
                 readConfig, assertCurrent,
                 retryAfterReset: plan.recovery === "retry-after-reset",
                 retryProvisioning: plan.recovery === "retry-provisioning",
@@ -198,7 +219,11 @@ export function registerSetupAgent(api, deps = {}) {
           } catch (error) {
             // Never forward SDK/provider errors, which may contain credential material.
             if (error instanceof SetupError) throw error;
-            throw new SetupError("ClawSat setup stopped. Configuration may be unchanged; check the device list. Retained keys must not be deleted or resent automatically.");
+            if (deviceWriteAdmitted) throw new SetupError(
+              "ClawSat setup stopped after a key-write attempt. The device may hold the key. Check the current device list; if absent, use verify-only recovery with the retained key. Do not resend or delete it automatically.");
+            if (error?.code === "file_lock_timeout" || error?.code === "file_lock_stale")
+              throw new SetupError("Another setup owns the key lock or its lock needs operator attention. No second setup was started.");
+            throw new SetupError("ClawSat setup stopped before any device key-write attempt. Check this profile's configuration and protected key permissions. Keep retained keys; do not resend automatically.");
           }
         },
       };

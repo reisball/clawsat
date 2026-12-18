@@ -17,9 +17,14 @@ description: Onboard or recover a Wi-Fi-connected ESPHome Voice PE through nativ
    configured settings. Port defaults to 8744; ID defaults to the reported
    hostname. Call `plan` with the inspection ID and settings, explain the exact
    target/mode, then `apply` with only the plan ID. Let OpenClaw obtain native
-   allow-once/deny approval. Never simulate approval, run the interactive CLI,
+   allow-once/deny approval. The caller must be an owner, but native approval
+   policy can allow command-authorized chat participants, configured plugin
+   approvers or operator approval clients to resolve it. Prefer an owner DM;
+   do not promise an owner-only resolver. Never simulate approval, run the interactive CLI,
    type human consent or create a substitute approval mechanism.
-4. Plans expire after ten minutes and are single-use. After cancellation,
+4. Plans expire after ten minutes at admission and are single-use. Once
+   admitted, a run can finish encrypted verification/configuration after expiry,
+   while current authority and cancellation remain enforced. After cancellation,
    stale plans or changed authority, stop; inspect/plan again if requested.
    A retained key means normal recovery is verify-only: inspect with original
    MAC/ID/hostname, current IP and recovery `verify`, then plan/apply normally.

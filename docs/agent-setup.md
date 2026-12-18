@@ -1,8 +1,12 @@
 # Agent-guided Voice PE setup
 
-An OpenClaw owner can add a Wi-Fi-connected Voice PE without a terminal using
+An OpenClaw owner can invoke setup for a Wi-Fi-connected Voice PE without a terminal using
 the bundled skill and `clawsat_setup`. Linux/macOS gateways use the same protected
 key store and pairing core as the [interactive setup](voice-pe-setup.md).
+The tool caller must be an owner. Native approval resolvers follow OpenClaw's
+approval policy: command-authorized chat participants, configured plugin approvers
+or an operator approval client may resolve a request. This is not a guarantee
+that the resolver is the invoking owner. Prefer an owner DM for setup.
 Wi-Fi enrollment still happens through Improv on the existing LAN; this tool
 does not configure Wi-Fi, add a WLAN or use another ESPHome client.
 
@@ -39,7 +43,11 @@ does not configure Wi-Fi, add a WLAN or use another ESPHome client.
    Encrypted connectivity alone does not establish audibility.
 
 Inspection/plan IDs are ephemeral, conversation-bound and expire after ten
-minutes. An apply consumes its plan even if interrupted. Denial/cancellation
+minutes at admission. Once an apply is admitted, expiry does not cut off
+verification/configuration after a key write; current authority and cancellation
+still gate effects. An admitted apply consumes its plan even if interrupted.
+Only resolution of ClawSat's own native prompt with allow-once admits that
+invocation; another hook's substituted approval is insufficient. Denial/cancellation
 does not authorize a retry; inspect/plan again and obtain native approval.
 Never ask for or display keys, read credential files, run the CLI for the
 person or type its consent text.
@@ -71,7 +79,12 @@ to proceed and requires recovery inspection.
 Offline tests cover read-only inspection, native approval requests, immutable
 plans, expiration/replay, cancellation, owner/current-authority rejection,
 recovery, encrypted verification and focused configuration preservation.
-Local SDK entry registration is checked in full and tool-discovery modes;
-this is not a live gateway approval or hardware/audibility test.
+OpenClaw 2026.12.13 entry registration is checked in full and tool-discovery
+modes using its actual isolated registerTool body and contract normalizers;
+the schema-diagnostic/lifecycle adapters are inert test doubles. Its native
+approval notifier and sanitized display limits are also checked in isolation.
+This is not a live gateway approval, complete plugin loader, or hardware/
+audibility test. The retained 2026.12.8 package could not complete entry loading
+because its local dependencies are incomplete; no replacement was downloaded.
 The minimum declared OpenClaw 2026.11.10 has source-signature verification
 only; testing this path against its actual release package remains open.

@@ -5,9 +5,9 @@ import { registerSetupAgent } from "../src/setup-agent.mjs";
 const info = { name: "voice-test", macAddress: "aa:bb:cc:dd:ee:ff",
   projectName: "Nabu Casa.Home Assistant Voice PE", projectVersion: "26.4.0",
   esphomeVersion: "2026.3.2", apiEncryptionSupported: true, apiEncryptionProvisionable: true };
-function fixture({ legacy = false, retained = false, configDemotion = false, sendDemotion = false, handshakeError } = {}) {
+function fixture({ legacy = false, retained = false, configDemotion = false, sendDemotion = false, sendExpiry = false, sendRevoke = false, hostname = info.name, deviceId = "voice-test", handshakeError } = {}) {
   let factory, hook, live = true, time = 0;
-  let record = retained ? { key: Buffer.alloc(32, 7).toString("base64"), id: "voice-test", serverName: "voice-test" } : undefined;
+  let record = retained ? { key: Buffer.alloc(32, 7).toString("base64"), id: deviceId, serverName: hostname } : undefined;
   let cfg = { other: { keep: true }, channels: { clawsat: { enabled: false, defaults: { keep: true }, devices: [] } } };
   const events = [];
   const api = { on(name, fn, opts) { assert.equal(name, "before_tool_call"); assert.deepEqual(opts.matcher, ["clawsat_setup"]); hook = fn; },
@@ -19,17 +19,22 @@ function fixture({ legacy = false, retained = false, configDemotion = false, sen
     saveKey: async (_, value) => { events.push("save"); record = value; if (sendDemotion) live = false; }, ensureKeyDurable: async () => {} };
   registerSetupAgent(api, { readConfig: async () => cfg, store: () => store, now: () => time,
     makeClient(options) { const verifier = options.psk === record?.key && !!record;
-      return { isEncrypted: options.psk !== null, deviceInfo: () => ({ ...info, apiEncryptionProvisionable: !legacy }),
+      return { isEncrypted: options.psk !== null, deviceInfo: () => ({ ...info, name: hostname, apiEncryptionProvisionable: !legacy }),
         capabilities: () => ({ voiceAssistant: { apiAudio: true } }),
         async connect() { if (handshakeError) throw Error(handshakeError); if (legacy && options.psk && !verifier) throw Object.assign(Error(), { code: "PEER_PLAINTEXT_DURING_NOISE" }); },
-        disconnect() {}, async setNoiseEncryptionKey() { events.push("send"); return true; } };
+        disconnect() {}, async setNoiseEncryptionKey() { events.push("send"); if (sendExpiry) time = 600001; if (sendRevoke) live = false; return true; } };
     } });
   const ctx = { senderIsOwner: true, sessionKey: "test-session", requesterSenderId: "owner",
     assertInvocationCurrent() { if (!live) throw Error("revoked"); } };
   const tool = factory.create(ctx);
-  const call = async (args, signal) => JSON.parse((await tool.execute("call", args, signal)).content[0].text);
-  const approve = (args, owner = true) => hook({ toolName: "clawsat_setup", params: args }, { requester: { senderIsOwner: owner } });
-  return { call, approve, factory, events, cfg: () => cfg, revoke: () => { live = false; }, expire: () => { time = 600001; }, record: () => record, toolFor: ctx => factory.create(ctx), changeConfig: fn => fn(cfg) };
+  const rawCall = async (args, signal, callId = "call") => JSON.parse((await tool.execute(callId, args, signal)).content[0].text);
+  const approve = (args, owner = true, callId = "call") => hook({ toolName: "clawsat_setup", params: args, toolCallId: callId },
+    { requester: { senderIsOwner: owner }, toolCallId: callId });
+  const call = async (args, signal) => {
+    if (args.action === "apply") approve(args)?.requireApproval?.onResolution?.("allow-once");
+    return rawCall(args, signal);
+  };
+  return { call, rawCall, approve, factory, events, cfg: () => cfg, revoke: () => { live = false; }, expire: () => { time = 600001; }, record: () => record, toolFor: ctx => factory.create(ctx), changeConfig: fn => fn(cfg) };
 }
 async function plan(f) {
   const inspected = await f.call({ action: "inspect", host: "192.168.1.20" });
@@ -127,4 +132,65 @@ test("plans cannot be transplanted into another owner conversation or replayed c
   const outcomes = await Promise.allSettled([f.call(args), f.call(args)]);
   assert.equal(outcomes.filter(item => item.status === "fulfilled").length, 1);
   assert.deepEqual(f.events, ["save", "send", "append"]);
+});
+
+test("only this plan's resolved native allow-once can admit apply; preemption fails closed", async () => {
+  for (const decision of [undefined, "deny", "timeout", "cancelled", "allow-always"]) {
+    const f = fixture(), p = await plan(f), args = { action: "apply", planId: p.planId };
+    const request = f.approve(args).requireApproval;
+    if (decision) request.onResolution?.(decision);
+    await assert.rejects(f.rawCall(args), /approval/i);
+    assert.deepEqual(f.events, []);
+  }
+  const f = fixture(), p = await plan(f), args = { action: "apply", planId: p.planId };
+  const replaced = f.approve(args).requireApproval;
+  f.approve(args); // another invocation whose native prompt is preempted
+  replaced.onResolution?.("allow-once");
+  await assert.rejects(f.rawCall(args), /approval/i);
+  assert.deepEqual(f.events, []);
+  const own = f.approve(args).requireApproval;
+  own.onResolution?.("allow-once");
+  await assert.rejects(f.rawCall(args, undefined, "another-call"), /approval/i);
+  assert.deepEqual(f.events, []);
+});
+test("admitted plan may finish verification/config after TTL, without losing current-authority guards", async () => {
+  const f = fixture({ sendExpiry: true }), p = await plan(f);
+  assert.equal((await f.call({ action: "apply", planId: p.planId })).status, "added");
+  assert.deepEqual(f.events, ["save", "send", "append"]);
+  const g = fixture({ sendRevoke: true }), q = await plan(g);
+  await assert.rejects(g.call({ action: "apply", planId: q.planId }), /device may.*key.*verify-only/i);
+  assert.deepEqual(g.events, ["save", "send"]);
+});
+test("approval warnings precede quoted free text and fit gateway limits at boundary inputs", async () => {
+  const hostname = "v".repeat(63), f = fixture({ hostname, legacy: true });
+  const i = await f.call({ action: "inspect", host: "192.168.100.200" });
+  const p = await f.call({ action: "plan", inspectionId: i.inspectionId, id: "v".repeat(40),
+    location: '"'.repeat(100), playbackHost: "192.168.100.100", playbackPort: 65535 });
+  const approval = f.approve({ action: "apply", planId: p.planId }).requireApproval;
+  assert.ok(approval.description.length <= 512, approval.description.length);
+  assert.ok(approval.description.indexOf("PLAINTEXT") < approval.description.indexOf("Room"));
+  assert.ok(approval.description.includes(JSON.stringify('"'.repeat(100))));
+});
+
+test("all native approval variants fit even maximally escaped room/name/ID inputs", async () => {
+  for (const legacy of [false, true]) {
+    for (const recovery of [undefined, "verify", "retry-provisioning", "retry-after-reset"]) {
+      const hostname = "v".repeat(63), deviceId = "v".repeat(40);
+      const f = fixture({ legacy, retained: !!recovery, hostname, deviceId });
+      const i = await f.call({ action: "inspect", host: "192.168.100.200", ...(recovery ? {
+        recovery, id: deviceId, serverName: hostname, mac: "aabbccddeeff",
+      } : {}) });
+      const p = await f.call({ action: "plan", inspectionId: i.inspectionId, id: deviceId,
+        physicalResetConfirmed: recovery === "retry-after-reset", location: '\\'.repeat(100),
+        playbackHost: "192.168.100.100", playbackPort: 65535 });
+      const prompt = f.approve({ action: "apply", planId: p.planId }).requireApproval;
+      assert.ok(prompt.title.length <= 80);
+      assert.ok(prompt.description.length <= 512, prompt.description.length);
+      assert.ok(prompt.description.includes(JSON.stringify('\\'.repeat(100))));
+      assert.ok(prompt.description.includes(hostname));
+      assert.ok(prompt.description.includes(deviceId));
+      if (recovery === "retry-after-reset") assert.match(prompt.description, /RESET confirmed; SAME key once/);
+      if (recovery === "retry-provisioning") assert.match(prompt.description, /Provisioning retry; SAME key once/);
+    }
+  }
 });
