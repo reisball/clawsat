@@ -79,8 +79,9 @@ export function registerSetupAgent(api, deps = {}) {
       title: "ClawSat: approve this device and configuration",
       description: [
         mode === "legacy" ? "legacy PLAINTEXT key: LAN spies/spoofers can steal key."
-          : mode === "modern" ? `modern: ${recovery ? "send SAME" : "generate/send"} key, write config; unauthenticated zero-PSK peer.`
-            : "Verify only; no key write; append config; enable channel if unset.",
+          : mode === "modern" ? `modern: ${recovery ? "send SAME" : "generate/send"} key; unauthenticated zero-PSK peer.`
+            : "Verify only; no key write.",
+        "Append config; enable channel if unset.",
         recovery === "retry-after-reset" ? "RESET confirmed; SAME key once."
           : recovery === "retry-provisioning" ? "Provisioning retry; SAME key once." : "",
         `IP ${input.host}; name ${input.serverName}; MAC ${input.mac}; ID ${input.id}; Room ${JSON.stringify(input.location)}; audio ${input.playbackHost}:${input.playbackPort}.`,
@@ -97,6 +98,11 @@ export function registerSetupAgent(api, deps = {}) {
       argsFor(event.params);
       if (event.params.action === "apply") {
         const plan = lookup(plans, event.params.planId);
+        // Bind before exposing target details or replacing a pending resolution.
+        if (typeof ctx.sessionKey !== "string" || !ctx.sessionKey
+            || typeof ctx.requester?.senderId !== "string" || !ctx.requester.senderId
+            || plan.owner !== JSON.stringify([ctx.sessionKey, ctx.requester.senderId]))
+          fail("Setup plan belongs to another owner conversation.");
         // Only resolution of THIS native prompt admits apply. A different hook's
         // earlier approval must not stand in for the target/plaintext/reset consent.
         const resolution = { callId: event.toolCallId ?? ctx.toolCallId };

@@ -32,7 +32,9 @@ does not configure Wi-Fi, add a WLAN or use another ESPHome client.
    shorten the room text or replace unusual spaces before planning again.
 5. The agent calls `apply` with only the returned plan ID. OpenClaw presents
    native target-specific approval for that exact address/name/MAC, ID, room,
-   playback settings, mode and recovery action. Allow once or deny.
+   playback settings, mode and recovery action. All modes disclose configuration
+   append and conditional channel enablement. Plans from another conversation or
+   requester are rejected before displaying target details. Allow once or deny.
    Legacy stock Voice PE 26.4.0 / ESPHome 2026.3.2 sends the first key
    **in plaintext**; observers/spoofers may learn it. Modern provisioning needs
    the explicit firmware support flag; zero-PSK Noise still does not authenticate

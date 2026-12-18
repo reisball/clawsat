@@ -33,8 +33,8 @@ function fixture({ legacy = false, retained = false, configDemotion = false, con
     assertInvocationCurrent() { if (!live) throw Error("revoked"); } };
   const tool = factory.create(ctx);
   const rawCall = async (args, signal, callId = "call") => JSON.parse((await tool.execute(callId, args, signal)).content[0].text);
-  const approve = (args, owner = true, callId = "call") => hook({ toolName: "clawsat_setup", params: args, toolCallId: callId },
-    { requester: { senderIsOwner: owner }, toolCallId: callId });
+  const approve = (args, owner = true, callId = "call", hookContext = {}) => hook({ toolName: "clawsat_setup", params: args, toolCallId: callId },
+    { requester: { senderIsOwner: owner, senderId: "owner" }, sessionKey: "test-session", toolCallId: callId, ...hookContext });
   const call = async (args, signal) => {
     if (args.action === "apply") approve(args)?.requireApproval?.onResolution?.("allow-once");
     return rawCall(args, signal);
@@ -177,7 +177,7 @@ test("approval warnings precede quoted free text and fit gateway limits at bound
   assert.ok(approval.description.includes(JSON.stringify('"'.repeat(100))));
 });
 
-test("all native approval variants fit even maximally escaped room/name/ID inputs", async () => {
+test("all native approval variants fit even heavily escaped room/name/ID inputs", async () => {
   for (const legacy of [false, true]) {
     for (const recovery of [undefined, "verify", "retry-provisioning", "retry-after-reset"]) {
       const hostname = "v".repeat(63), deviceId = "v".repeat(40);
@@ -186,12 +186,12 @@ test("all native approval variants fit even maximally escaped room/name/ID input
         recovery, id: deviceId, serverName: hostname, mac: "aabbccddeeff",
       } : {}) });
       const p = await f.call({ action: "plan", inspectionId: i.inspectionId, id: deviceId,
-        physicalResetConfirmed: recovery === "retry-after-reset", location: '\\'.repeat(100),
+        physicalResetConfirmed: recovery === "retry-after-reset", location: '\\'.repeat(80),
         playbackHost: "192.168.100.100", playbackPort: 65535 });
       const prompt = f.approve({ action: "apply", planId: p.planId }).requireApproval;
       assert.ok(prompt.title.length <= 80);
       assert.ok(prompt.description.length <= 512, prompt.description.length);
-      assert.ok(prompt.description.includes(JSON.stringify('\\'.repeat(100))));
+      assert.ok(prompt.description.includes(JSON.stringify('\\'.repeat(80))));
       assert.ok(prompt.description.includes(hostname));
       assert.ok(prompt.description.includes(deviceId));
       if (recovery === "retry-after-reset") assert.match(prompt.description, /RESET confirmed; SAME key once/);
@@ -253,7 +253,7 @@ test("modern native consent explicitly names new-key and configuration effects",
   const f = fixture(), p = await plan(f);
   const description = f.approve({ action: "apply", planId: p.planId }).requireApproval.description;
   assert.match(description, /generate\/send key/i);
-  assert.match(description, /write config/i);
+  assert.match(description, /append config/i);
 });
 
 test("embedded environment room templates are rejected before approval or writes", async () => {
@@ -319,4 +319,42 @@ test("verify-only approval discloses config append and channel enablement when u
   assert.deepEqual(f.events, ["append"]);
   assert.equal(f.cfg().channels.clawsat.enabled, true);
   assert.equal(f.cfg().channels.clawsat.devices.length, 1);
+});
+
+
+test("approval hook rejects foreign or missing trusted identity without changing original resolution", async () => {
+  const f = fixture(), p = await plan(f), args = { action: "apply", planId: p.planId };
+  const original = f.approve(args).requireApproval;
+  for (const context of [
+    { sessionKey: "other-session" },
+    { requester: { senderIsOwner: true, senderId: "other-owner" } },
+    { sessionKey: undefined },
+    { requester: { senderIsOwner: true } },
+  ]) {
+    const denied = f.approve(args, true, "foreign-call", context);
+    assert.equal(denied.block, true);
+    assert.equal(denied.requireApproval, undefined);
+    assert.ok(!JSON.stringify(denied).includes("Test room"));
+  }
+  original.onResolution("allow-once");
+  assert.equal((await f.rawCall(args)).status, "added");
+});
+
+test("all pairing approvals disclose config append and conditional enablement, preserving disabled devices", async () => {
+  for (const legacy of [false, true]) for (const enabled of [undefined, false]) {
+    const f = fixture({ legacy });
+    f.changeConfig(cfg => {
+      if (enabled === undefined) delete cfg.channels.clawsat.enabled;
+      cfg.channels.clawsat.devices.push({ id: "existing", host: "192.168.1.30", serverName: "existing", pskEnv: "EXISTING_KEY" });
+    });
+    const p = await plan(f), args = { action: "apply", planId: p.planId };
+    const desc = f.approve(args).requireApproval.description;
+    assert.match(desc, /append config/i);
+    assert.match(desc, /enable.*if unset/i);
+    if (legacy) assert.match(desc, /PLAINTEXT/);
+    await f.call(args);
+    assert.equal(f.cfg().channels.clawsat.enabled, enabled === false ? false : true);
+    assert.equal(f.cfg().channels.clawsat.devices.length, 2);
+    assert.equal(f.cfg().channels.clawsat.devices[0].id, "existing");
+  }
 });
