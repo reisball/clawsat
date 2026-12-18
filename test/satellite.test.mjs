@@ -469,3 +469,61 @@ test("cooperative provider cancellation drains shutdown without a grace-period t
   await job;
   assert.equal(aborted, true);
 });
+
+test("abort listener reentering detach receives the same pending drain", async () => {
+  const client = new Device();
+  const pending = Promise.withResolvers();
+  let reentrantDrain;
+  const detach = attachSatellite({ client, events: VoiceAssistantEvent,
+    runTurn({ signal }) {
+      signal.addEventListener("abort", () => { reentrantDrain = detach(); }, { once: true });
+      return pending.promise;
+    },
+    encode() { assert.fail("stale encoding"); },
+  });
+  client.start(); client.capture();
+  const drain = detach();
+  let drained = false;
+  Promise.resolve(reentrantDrain).then(() => { drained = true; });
+  await setImmediate();
+  const premature = drained;
+  pending.resolve({ kind: "audio" });
+  await drain;
+  assert.equal(reentrantDrain, drain, "abort callback must see the shared drain");
+  assert.equal(premature, false, "reentrant detach must join pending work");
+  assert.equal(client.frames.some(([event]) => event === "TTS_END"), false);
+});
+
+test("throwing turn.ended diagnostics cannot bypass native disconnect/shutdown drain", async () => {
+  const client = new Device();
+  const pending = Promise.withResolvers();
+  const connected = Promise.withResolvers();
+  const stop = new AbortController();
+  let completed = false;
+  let signal;
+  let ended = 0;
+  const job = runNativeDevice({ device: { host: "127.0.0.1" },
+    psk: Buffer.alloc(32).toString("base64"), signal: stop.signal,
+    makeClient: () => client,
+    runTurn(input) { signal = input.signal; return pending.promise; },
+    encode() { assert.fail("stale encoding"); },
+    report(event) {
+      if (event === "device.connected") connected.resolve();
+      if (event === "turn.ended") { ended++; throw new Error("diagnostic fixture failure"); }
+    },
+  }).then(() => { completed = true; });
+  await connected.promise;
+  client.start(); client.capture();
+  let disconnectError;
+  try { client.disconnect(); } catch (error) { disconnectError = error; }
+  stop.abort();
+  await setImmediate();
+  const premature = completed;
+  pending.reject(new Error("late provider failure"));
+  await job;
+  assert.equal(premature, false, "native shutdown must join the disconnected provider");
+  assert.equal(disconnectError, undefined, "diagnostic failure must not escape disconnect");
+  assert.equal(ended, 1);
+  assert.equal(signal.aborted, true);
+  assert.equal(client.frames.some(([event]) => event === "TTS_END"), false);
+});

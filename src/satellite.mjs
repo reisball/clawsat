@@ -27,6 +27,9 @@ export function attachSatellite({
   // turn immediately, but its provider/encoder/output may still be settling.
   const processing = new Set();
   let drain;
+  function diagnose(event, details) {
+    try { report(event, details); } catch {} // Diagnostics cannot affect turn ownership or routing.
+  }
   function send(event, fields = {}) {
     va.sendEvent(events[event], Object.entries(fields).map(([name, value]) => ({ name, value })));
   }
@@ -47,7 +50,7 @@ export function attachSatellite({
       }
       try { send("RUN_END"); } catch {}
     }
-    report("turn.ended", { turnId: turn.id, outcome });
+    diagnose("turn.ended", { turnId: turn.id, outcome });
   }
   async function process(turn) {
     try {
@@ -69,9 +72,7 @@ export function attachSatellite({
         // The HTTP client owns a separate bounded budget. No replay or fallback.
         clearTimeout(turn.timer);
         const output = await externalAudio.play(result, signal);
-        try {
-          report("output.http", { turnId: turn.id, outcome: output.state, errorCode: output.errorCode });
-        } catch {} // Diagnostics cannot affect routing.
+        diagnose("output.http", { turnId: turn.id, outcome: output.state, errorCode: output.errorCode });
         signal.throwIfAborted();
         if (current !== turn || !active || !client.isEncrypted) return;
         send("INTENT_END", { conversation_id: turn.id, continue_conversation: "0" });
@@ -127,7 +128,7 @@ export function attachSatellite({
       send("RUN_START");
       send("STT_VAD_START");
       send("STT_START");
-      report("turn.started", { turnId: turn.id });
+      diagnose("turn.started", { turnId: turn.id });
     } catch {
       end(turn, "failed");
     }
@@ -155,13 +156,15 @@ export function attachSatellite({
   });
   return () => {
     if (!active) return drain;
+    // Publish the shared join before disposal, abort, or diagnostics can reenter.
+    // Ingress is disabled synchronously below, so no new work can be admitted.
+    drain = Promise.allSettled(processing);
     active = false;
     request[Symbol.dispose]();
     audio[Symbol.dispose]();
     if (current) end(current, "disconnected");
     clip?.revoke();
     clip = undefined;
-    drain = Promise.allSettled(processing);
     return drain;
   };
 }
