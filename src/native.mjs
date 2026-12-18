@@ -20,6 +20,8 @@ export async function runNativeDevice({
     const client = makeClient({
       host: device.host, port: device.port || 6053, serverName: device.serverName, psk,
       reconnect: false, clientId: "ClawSat", connectTimeoutMs: 15_000,
+      // SDK defaults can log raw frame payloads/errors; diagnostics use report only.
+      logger: { debug() {}, error() {}, info() {}, warn() {} },
     });
     let detach;
     let disconnect;

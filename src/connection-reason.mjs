@@ -14,12 +14,14 @@ const SAFE_REASONS = new Set([
 // Never match messages/class names, inspect addresses or serialize upstream errors.
 export function connectionReason(error) {
   try {
-    const reason = classify(error, new Set(), 0);
+    const reason = classify(error, new Set(), 0, { remaining: 128 });
     return typeof reason === "string" && SAFE_REASONS.has(reason) ? reason : "unknown";
   } catch { return "unknown"; }
 }
 
-function classify(error, seen, depth) {
+function classify(error, seen, depth, budget) {
+  // Shared subtrees must not multiply work despite the per-path depth bound.
+  if (budget.remaining-- <= 0) return "unknown";
   if (!(error instanceof Error) && !(error instanceof DOMException)) return "unknown";
   if (depth >= 8 || seen.has(error)) return "unknown";
   seen.add(error);
@@ -35,14 +37,15 @@ function classify(error, seen, depth) {
     for (let i = 0; i < length; i++) {
       // Do not call upstream array methods or accept holes/inherited members.
       if (!Object.hasOwn(causes, i)) return "unknown";
-      const current = classify(causes[i], new Set(seen), depth + 1);
+      const current = classify(causes[i], new Set(seen), depth + 1, budget);
+      if (current === "unknown") return "unknown";
       if (i === 0) reason = current;
       else if (current !== reason) return "unknown";
     }
     return reason;
   }
   if (error instanceof ConnectionError && error.cause instanceof AggregateError) {
-    return classify(error.cause, seen, depth + 1);
+    return classify(error.cause, seen, depth + 1, budget);
   }
   if (error instanceof ConnectionTimeoutError ||
       (error instanceof DOMException && error.name === "TimeoutError")) return "connection-timeout";
@@ -72,7 +75,7 @@ function classify(error, seen, depth) {
     }
   }
   if (error instanceof ConnectionError && error.cause !== undefined) {
-    return classify(error.cause, seen, depth + 1);
+    return classify(error.cause, seen, depth + 1, budget);
   }
   return "unknown";
 }

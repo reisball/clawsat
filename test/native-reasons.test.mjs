@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { test } from "node:test";
 import {
-  ConnectionError, ConnectionLostError, ConnectionRefusedError, ConnectionTimeoutError,
+  ConnectionError, ConnectionLostError, ConnectionRefusedError, ConnectionTimeoutError, createESPHomeHandshake,
   EncryptionKeyInvalidError, EncryptionKeyMissingError, EncryptionRequiredError, EspHomeClient,
   NoiseHandshakeError, PeerClosedDuringNoiseError,
   NegotiationFailedError, UnsupportedCapabilityError,
 } from "esphome-client";
+import { MockTransport, pushHandshake } from "esphome-client/testing";
 import { connectionReason } from "../src/connection-reason.mjs";
 import { runNativeDevice } from "../src/native.mjs";
 
@@ -188,3 +189,69 @@ for (const [label, codes, expected] of [
     assert.equal(socket.destroyed, true);
   });
 }
+
+
+test("installed SDK unknown payload never reaches console alongside a safe failure event", async (t) => {
+  const consoleCalls = [];
+  for (const method of ["debug", "error", "info", "log", "warn"]) {
+    t.mock.method(console, method, (...args) => { consoleCalls.push([method, ...args]); });
+  }
+  const psk = Buffer.alloc(32, 1).toString("base64");
+  const stop = new AbortController();
+  const transport = new MockTransport();
+  const server = createESPHomeHandshake({ role: "responder", psk: Buffer.from(psk, "base64"),
+    logger: { debug() {}, error() {}, info() {}, warn() {} } });
+  const send = transport.sendNoiseHandshakeFrame.bind(transport);
+  transport.sendNoiseHandshakeFrame = async (frame) => {
+    await send(frame);
+    if (!frame.length) {
+      transport.pushNoiseHandshakeFrame(Buffer.concat([Buffer.from([1]), Buffer.from("private-host\0")]));
+    } else {
+      server.readMessage(frame.subarray(1));
+      transport.pushNoiseHandshakeFrame(Buffer.concat([Buffer.from([0]), server.writeMessage()]));
+    }
+  };
+  pushHandshake(transport);
+  const events = [];
+  let received = 0;
+  try {
+    await runNativeDevice({
+      device: { host: "192.0.2.42", serverName: "private-host" }, psk, signal: stop.signal,
+      makeClient(options) {
+        // Forward runtime options unchanged, especially logger: never silence the
+        // client in the fixture, which would mask a regression in the real path.
+        const client = new EspHomeClient({ ...options, transportFactory: () => transport });
+        client.on("message", ({ type }) => { if (type === 65535) received++; });
+        const connect = client.connect.bind(client);
+        client.connect = async (input) => {
+          await connect(input);
+          assert.equal(client.isEncrypted, true);
+          transport.pushInbound(65535, Buffer.from(privateText));
+          await transport.whenIdle();
+          throw new ConnectionTimeoutError(privateText);
+        };
+        return client;
+      },
+      report(event, details) { events.push([event, details]); stop.abort(); },
+    });
+  } finally {
+    stop.abort();
+    server.destroy();
+    t.mock.restoreAll();
+  }
+  assert.equal(received, 1, "real SDK unknown-message handler consumed the private frame");
+  assert.deepEqual(events, [["device.connect_failed", { reason: "connection-timeout" }]]);
+  assert.deepEqual(consoleCalls, [], "SDK must not emit raw payloads, errors or addresses to console");
+});
+
+test("shared aggregate subtrees have a total classification budget", () => {
+  let reads = 0;
+  const leaf = new Error(privateText);
+  Object.defineProperty(leaf, "code", { get() { reads++; return "ECONNREFUSED"; } });
+  let shared = leaf;
+  for (let i = 0; i < 4; i++) shared = new AggregateError(Array(16).fill(shared), privateText);
+  const reason = connectionReason(shared);
+  assert.ok(reads <= 128, "five distinct objects must not cause 65536 leaf classifications");
+  assert.equal(reason, "unknown");
+  assert.equal(connectionReason(new AggregateError([leaf, leaf], privateText)), "connection-refused");
+});

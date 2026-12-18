@@ -47,7 +47,10 @@ fail startup rather than being treated as credential failures.
 connecting or requesting the Assist subscription. The existing `deviceId`
 identifies the configured satellite; voice-turn correlation remains unchanged.
 Only the reason below is logged, never exception messages, stacks, upstream
-codes, cause objects, keys, server names or device addresses.
+codes, cause objects, keys, server names or device addresses. The Native API
+client uses a silent SDK logger: SDK warnings (including unknown frame payloads)
+are not forwarded to the console or gateway logger. ClawSat's structured events
+remain the diagnostic interface.
 
 - `connection-refused`: TCP connection refused.
 - `connection-timeout`: SDK connection/handshake bound or TCP timeout.
@@ -72,7 +75,8 @@ retain their causes; Node multi-address aggregate causes are classified only
 when every member is present and agrees, before considering the wrapper type or outer
 code. Mixed timeout/refusal attempts therefore remain `unknown` in either order.
 Unknown, sparse, mixed, cyclic or excessive cause structures fall back to
-`unknown`. Upstream array methods are not invoked; only a primitive string from
+`unknown`. Traversal is limited to 128 visits per failure, including repeated
+shared subtrees. Upstream array methods are not invoked; only a primitive string from
 the fixed reason vocabulary can leave classification. Peer closure or a generic
 handshake rejection does not imply an authentication failure.
 
