@@ -7,6 +7,7 @@
   "files": [
     "docs/diagnostics.md",
     "docs/http-audio.md",
+    "docs/turn-lifecycle.md",
     "docs/voice-pe-setup.md",
     "docs/voice-and-recording.md",
     "index.mjs",

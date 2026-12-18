@@ -135,6 +135,8 @@ export async function runOpenClawVoiceTurn({
     },
     async synthesize(text) {
       replyText = text;
+      // Buffered SDK synthesis exposes provider timeouts, not a caller signal.
+      // Await real settlement; abort precedence suppresses any late audio.
       const clip = await withAbortPrecedence(() => synthesizeSpeech({ cfg, text, channel, accountId, agentId }), signal);
       if (!clip?.success || typeof clip.outputFormat !== "string" ||
           !/^[a-z\d][a-z\d._-]{0,63}$/i.test(clip.outputFormat) ||
