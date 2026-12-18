@@ -60,7 +60,7 @@ test("expires tokens and rejects wildcard bind and invalid clips", async (t) => 
 test("External audio encoder rejects longer than 30 seconds rather than truncating", async () => {
   const { encodeExternalWav } = await import("../src/playback.mjs");
   const exact = pcmToWav(Buffer.alloc(30 * 32_000));
-  const extra = Buffer.concat([exact, Buffer.alloc(320)]);
+  const extra = Buffer.concat([exact, Buffer.alloc(2)]); // one extra PCM16 sample
   extra.writeUInt32LE(extra.length - 8, 4);
   extra.writeUInt32LE(extra.length - 44, 40);
   const wav = await encodeExternalWav({ audio: exact, fileExtension: ".wav" });

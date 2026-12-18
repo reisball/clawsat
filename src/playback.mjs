@@ -32,17 +32,17 @@ async function encodeSpeech({ audio, fileExtension, signal }, external) {
   if (!format || !Buffer.isBuffer(audio) || !audio.length || audio.length > maxInputBytes) {
     throw new TypeError("Unsupported announcement input");
   }
+  const sampleRate = external ? 16_000 : localSampleRate;
+  const maxBytes = external ? maxPcmBytes : localPcmBytes;
   return await new Promise((resolve, reject) => {
     const proc = spawn("ffmpeg", [
       "-hide_banner", "-loglevel", "error", "-nostdin", "-protocol_whitelist", "pipe",
       ...(external ? ["-xerror"] : []),
       "-f", format, "-i", "pipe:0", "-map", "0:a:0",
-      // Bound local output by resampled samples, not input timestamps: gaps
-      // must not hide an oversized reply. One extra sample triggers rejection.
-      ...(external ? ["-t", "31"] : ["-af",
-        `aresample=${localSampleRate},atrim=end_sample=${localDurationSeconds * localSampleRate + 1}`]),
-      "-ac", "1",
-      "-ar", external ? "16000" : String(localSampleRate), "-c:a", "pcm_s16le", "-f", "s16le", "pipe:1",
+      // Timestamp gaps must not hide excess audio. Decode one extra mono
+      // PCM16 sample so the byte limit below rejects the entire reply.
+      "-af", `aresample=${sampleRate},atrim=end_sample=${maxBytes / 2 + 1}`,
+      "-ac", "1", "-ar", String(sampleRate), "-c:a", "pcm_s16le", "-f", "s16le", "pipe:1",
     ], { stdio: ["pipe", "pipe", "ignore"], env: { PATH: process.env.PATH } });
     const chunks = [];
     let bytes = 0;
@@ -59,7 +59,7 @@ async function encodeSpeech({ audio, fileExtension, signal }, external) {
     proc.stdout.on("data", (chunk) => {
       if (failure) return;
       bytes += chunk.length;
-      if (bytes > (external ? maxPcmBytes : localPcmBytes)) {
+      if (bytes > maxBytes) {
         stop(new RangeError(external ? "Announcement exceeds audio limit"
           : "Announcement exceeds audio limit (90 seconds for local playback)"));
       } else chunks.push(chunk);
