@@ -46,7 +46,7 @@ If the receiver needs authentication, put the raw token in a protected Gateway e
 | `completed` | Report external completion. Check audibility separately. |
 | `failed` | End the turn as failed. Some audio may already have played. |
 
-**Known limit.** Keep synthesized replies under 30 seconds. An oversized input with discontinuous timestamps can yield a shortened WAV instead of an error. [Issue #32](https://github.com/reisball/clawsat/issues/32) tracks the external encoder. The local sample-count check applies only to the Voice PE path.
+**Duration limit.** The development build accepts exactly 30 seconds (480,000 samples at 16 kHz). ClawSat counts decoded samples even across timestamp gaps. One extra sample rejects the entire reply before any POST. The receiver gets no partial audio.
 
 ## When playback is uncertain
 

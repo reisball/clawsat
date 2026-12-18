@@ -16,6 +16,7 @@
 
 ### Fixed
 
+- Reject HTTP replies over 30 seconds before sending any audio, even when timestamps have gaps (#32).
 - Continue retrying refused devices and increase the delay for short-lived connections without interrupting other satellites (#5, #9).
 - Skip only devices with unavailable environment credentials when a usable sibling remains (#6).
 - Wait for unfinished voice work on disconnect and shutdown while preventing late playback (#7).

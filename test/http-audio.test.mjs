@@ -3,6 +3,17 @@ import { once } from "node:events";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { resolveHttpAudio, validOutputConfig } from "../src/http-audio.mjs";
+import { timestampGapM4a } from "../test-support/audio-fixtures.mjs";
+import { encodeExternalWav } from "../src/playback.mjs";
+
+test("a timestamp gap cannot hide excess audio or submit a shortened HTTP reply", async (t) => {
+  const { url, calls } = await receiver(t, (_, res) => res.writeHead(500).end());
+  const speech = { audio: timestampGapM4a(32, 10), fileExtension: ".m4a" };
+  await assert.rejects(encodeExternalWav(speech), { name: "RangeError", message: /exceeds audio limit/ });
+  const result = await resolveHttpAudio({ url }).play(speech, new AbortController().signal);
+  assert.deepEqual(result, { state: "failed", success: false, errorCode: "encode_error" });
+  assert.deepEqual(calls, []);
+});
 
 test("configured receiver receives one raw WAV POST and bounded authenticated status reads", async () => {
   const calls = [];
