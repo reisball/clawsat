@@ -238,6 +238,35 @@ test("local credential categories never leak raw errors or suggest device config
   }
   process.exitCode = 0;
 });
+test("wrapped saveKey permission causes remain specific and preserve uncertain key-file outcome", async () => {
+  const {ManagedKeyError} = await import(mocksUrl("./managed-key.mjs"));
+  for (const [cause, diagnostic] of [
+    [Object.assign(Error("sensitive path"), {code: "EACCES"}), /permissions or read-only filesystem/],
+    [new ManagedKeyError("not-private"), /credential directory or key file is not private.*0700.*0600/],
+  ]) {
+    const cli = cliFixture("legacy", true);
+    cli.store.loadKey = async () => undefined;
+    cli.store.saveKey = async () => {
+      cli.events.push("save");
+      throw cause;
+    };
+    cli.ask = prompt => {
+      if (prompt.includes("to proceed")) return "SEND PLAINTEXT 123456789abc";
+      return ["192.168.3.20", "voice-fixture", "123456789abc", "kitchen", "Kitchen", "2"][cli.answerIndex = (cli.answerIndex ?? -1) + 1];
+    };
+    await cli.run({});
+    const message = cli.errors.join("");
+    assert.match(message, diagnostic);
+    assert.match(message, /A protected key file may have been created; do not delete or replace it/);
+    assert.match(message, /device was contacted, but no device key request was sent/);
+    assert.match(message, /No configuration was written by this run/);
+    assert.doesNotMatch(message, /sensitive path|unexpectedly|No protected key was created/);
+    assert.deepEqual(cli.events, ["probe", "probe", "save"]);
+    assert.deepEqual(cli.config.channels.clawsat.devices, []);
+    assert.equal(process.exitCode, 1);
+  }
+  process.exitCode = 0;
+});
 function mocksUrl(specifier) { return "data:text/javascript," + encodeURIComponent(mocks[specifier]); }
 
 test("real group-readable credential directory is actionable and unchanged without device contact",
