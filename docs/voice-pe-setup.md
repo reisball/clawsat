@@ -53,19 +53,36 @@ Existing environment-backed devices remain unchanged.
 whether it has already been added to the current profile. If not, rerun with
 the original MAC, ID and hostname. A normal run uses the retained key only
 for fresh encrypted verification; it never sends it in a provisioning request.
-If verification fails, stop and check the address and physical device. Do
-not move, delete, or replace the key.
+If verification fails, check the address and physical device. Do not move,
+delete, or replace the key.
 
-Only if the device is not configured in this profile and you have physically
-factory-reset **that same Voice PE** and rejoined it to Wi-Fi, run
-`openclaw clawsat setup --retry-after-reset`. Enter the original MAC, ID and
-hostname and its current IP. Select its supported first-key mode (never use
-plaintext as a fallback). The terminal asks for a reset-specific confirmation
-that includes the MAC and, for legacy, explicitly confirms sending in
-plaintext. After reconnecting and verifying first-key mode and identity,
-setup sends the **same** protected key once; it creates no replacement. If
-the request outcome is uncertain, stop, check the device and config, and use
-normal verification, not another reset retry.
+**Explicitly rejected first key:** a rejection means the request was not
+accepted, not that a reset is needed. If the same device remains unpaired
+on your existing LAN, run
+`openclaw clawsat setup --retry-provisioning`. Enter the original MAC, ID
+and hostname and current IP. Select its supported first-key mode yourself;
+never select plaintext as a fallback. Setup freshly checks identity and
+first-key support before asking for target-specific approval to send the
+**same** stored key once. For legacy, approval explicitly says plaintext.
+It reconnects and repeats those checks after approval, checks key durability,
+and only then sends. A paired device or failed check stops without sending.
+No key is replaced and no reset or Wi-Fi re-enrollment is needed if those
+checks pass.
+
+**Unknown or acknowledged-but-unverified result:** neither proves that the
+device is unpaired. Start with normal verify-only setup; do not loop retries.
+If it authenticates, the device holds the retained key and can be added.
+Explicit provisioning recovery is permitted only on fresh positive evidence
+of the same device's selected first-key mode, never inferred from failed
+authentication or a timeout. Any uncertain recovery write stops with the key
+retained; return to normal verification and inspect device/config state.
+
+**Physical reset recovery:** only if you actually factory-reset that same,
+not-yet-configured Voice PE and rejoined Wi-Fi, use
+`openclaw clawsat setup --retry-after-reset`. It also sends the same retained
+key once, after fresh checks and reset-specific approval. This is an
+alternative, not a prerequisite for recovering a rejected first key. Do not
+combine the two recovery flags.
 
 If the file itself cannot be read, have the gateway operator restore the
 private file and permissions from backup before retrying. A known existing

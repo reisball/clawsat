@@ -91,7 +91,7 @@ test("patched SDK refuses to open a fallback socket on an explicit Noise attempt
 
 function fixture({ mode = "legacy", confirmed = true, retained, write = true,
   verify = true, deviceInfo = info, storageError, commitError, bootstrapError, secondProbeError,
-  readbackError, corruptReadback, durabilityError, retryAfterReset = false, configAppearsAfterConfirm = false,
+  readbackError, corruptReadback, durabilityError, retryAfterReset = false, retryProvisioning = false, configAppearsAfterConfirm = false,
   configAppearsDuringVerification = false, deviceInput = input, store,
   cfg = { channels: { clawsat: { enabled: false, devices: [{ id: "office",
     host: "192.0.2.16", serverName: "voice-office", pskEnv: "OFFICE_PSK", followUp: true }] } } },
@@ -99,6 +99,7 @@ function fixture({ mode = "legacy", confirmed = true, retained, write = true,
   const events = [];
   let config = cfg;
   let bootstrapAttempts = 0;
+  let applied = false;
   const configureConcurrently = () => {
     config = { channels: { clawsat: { devices: [
       { id: input.id, managedKeyMac: input.mac, serverName: input.serverName },
@@ -126,9 +127,9 @@ function fixture({ mode = "legacy", confirmed = true, retained, write = true,
       config = { ...config, channels: { ...config.channels, clawsat: planDevice(config, data) } };
     },
     chooseMode: async () => { events.push("choose"); return mode; },
-    retryAfterReset,
-    confirm: async ({ mode, retryAfterReset: resetConfirmed = false }) => {
-      events.push("confirm:" + (resetConfirmed ? "reset:" : "") + mode);
+    retryAfterReset, retryProvisioning,
+    confirm: async ({ mode, retryAfterReset: resetConfirmed = false, retryProvisioning: provisioningConfirmed = false }) => {
+      events.push("confirm:" + (resetConfirmed ? "reset:" : provisioningConfirmed ? "provisioning:" : "") + mode);
       if (configAppearsAfterConfirm) configureConcurrently();
       return confirmed;
     },
@@ -146,7 +147,7 @@ function fixture({ mode = "legacy", confirmed = true, retained, write = true,
         async connect() {
           events.push(verifier ? "verify" : options.psk === null ? "plaintext" : "zero");
           if (verifier && configAppearsDuringVerification) configureConcurrently();
-          if ((!verifier && (bootstrapError || (++bootstrapAttempts > 1 && secondProbeError))) || (verifier && !verify)) {
+          if ((!verifier && (bootstrapError || (++bootstrapAttempts > 1 && secondProbeError))) || (verifier && (!verify || (verify === "after-send" && !applied)))) {
             throw Error("mock handshake");
           }
         },
@@ -158,6 +159,7 @@ function fixture({ mode = "legacy", confirmed = true, retained, write = true,
           assert.equal(verifier, false);
           assert.equal(value, (store ? await store.loadKey(input.mac) : retained).key);
           if (write === "unknown") throw Error("mock socket close");
+          applied = write === true;
           return write;
         },
       };
@@ -366,3 +368,72 @@ test("setup and runtime trust non-writable key ancestors without changing their 
       await chmod(dir, 0o755);
     }
   });
+
+test("rejected first key can recover explicitly without resetting or replacing the key", async () => {
+  for (const mode of ["legacy", "modern"]) {
+    const first = fixture({ mode, write: false, verify: false });
+    await assert.rejects(first.run(), /rejected the key/);
+    const ordinary = fixture({ retained: first.key(), mode, verify: false });
+    await assert.rejects(ordinary.run(), /retained key failed/);
+    assert.ok(!ordinary.events.includes("send"));
+    assert.ok(!ordinary.events.includes("choose"));
+    const recovery = fixture({ retained: first.key(), mode, retryProvisioning: true, verify: "after-send" });
+    assert.equal((await recovery.run()).status, "added");
+    assert.equal(recovery.key(), first.key());
+    const transport = mode === "modern" ? "zero" : "plaintext";
+    assert.deepEqual(recovery.events, ["load", "choose", transport, "disconnect",
+      "confirm:provisioning:" + mode, transport, "load", "sync", "send",
+      "disconnect", "verify", "disconnect", "append"]);
+    assert.equal(recovery.events.filter((event) => event === "send").length, 1);
+    assert.ok(!recovery.events.some((event) => ["save", "generate", "confirm:resume"].includes(event)));
+  }
+});
+
+test("provisioning recovery refuses unsafe states before sending the retained key", async () => {
+  for (const [options, expected] of [
+    [{ retained: undefined }, /no retained key/],
+    [{ deviceInput: { ...input, id: "another" } }, /different device ID/],
+    [{ deviceInfo: { ...info, macAddress: "222222222222" } }, /match the confirmed/],
+    [{ deviceInfo: { ...info, apiEncryptionProvisionable: false } }, /did not report support/],
+    [{ bootstrapError: true }, /No fallback or key write/],
+    [{ secondProbeError: true }, /No fallback or key write/],
+    [{ configAppearsAfterConfirm: true }, /existing device/],
+    [{ durabilityError: true }, /confirmed durable/],
+    [{ retryAfterReset: true }, /not both/],
+  ]) {
+    const app = fixture({ retained, retryProvisioning: true, mode: "modern", ...options });
+    await assert.rejects(app.run(), expected);
+    assert.ok(!app.events.some((event) => ["send", "append", "generate", "save", "plaintext"].includes(event)));
+  }
+  for (const mode of ["modern", "legacy"]) {
+    const cancelled = fixture({ retained, retryProvisioning: true, mode, confirmed: false });
+    assert.equal((await cancelled.run()).status, "cancelled");
+    assert.ok(!cancelled.events.some((event) => ["send", "append", "sync"].includes(event)));
+  }
+  const publicLan = fixture({ retained, retryProvisioning: true, deviceInput: { ...input, host: "192.0.2.20" } });
+  await assert.rejects(publicLan.run(), /private, link-local or shared/);
+  assert.deepEqual(publicLan.events, ["load", "choose"]);
+  const nonStock = fixture({ retained, retryProvisioning: true, deviceInfo: { ...info, projectVersion: "other" } });
+  await assert.rejects(nonStock.run(), /did not report support/);
+  assert.ok(!nonStock.events.includes("send"));
+});
+
+test("recovery rejection, uncertainty and acknowledged-but-unverified remain distinct", async () => {
+  for (const mode of ["modern", "legacy"]) {
+    for (const [write, verify, expected] of [
+      [false, false, /rejected the key/],
+      ["unknown", true, /provisioning retry write outcome is unknown/],
+      [true, false, /acknowledged the key/],
+    ]) {
+      const app = fixture({ retained, retryProvisioning: true, mode, write, verify });
+      await assert.rejects(app.run(), expected);
+      assert.equal(app.key(), retained);
+      assert.equal(app.events.filter((event) => event === "send").length, 1);
+      assert.ok(!app.events.includes("append"));
+      if (write !== true) assert.ok(!app.events.includes("verify"));
+      const ordinary = fixture({ retained: app.key(), mode, verify: false });
+      await assert.rejects(ordinary.run(), /retained key failed/);
+      assert.ok(!ordinary.events.some((event) => ["send", "choose", "save", "generate"].includes(event)));
+    }
+  }
+});

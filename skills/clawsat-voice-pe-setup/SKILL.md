@@ -19,13 +19,24 @@ description: Guide a person adding a new or reset ESPHome Voice PE to ClawSat on
    modern zero-PSK Noise requires explicit provisioning support and does not
    authenticate the device during bootstrap. Reconnect proves only that the
    responding peer holds the new key; it cannot detect bootstrap interception.
-5. On an uncertain result, explain that a normal rerun with the original MAC,
-   ID and hostname verifies the retained key without sending it again. If it
-   fails, stop and follow "If interrupted or unverified" in the guide. Only
-   after the operator physically factory-resets the same unconfigured device
-   and rejoins Wi-Fi may they use `openclaw clawsat setup --retry-after-reset`
-   to send the same retained key once, with target-specific confirmation.
-   Never suggest plaintext as a fallback. Do not read, print, copy, move or
-   delete files under credentials/clawsat.
+5. Distinguish an explicit rejection from an unknown write or an acknowledged
+   but unverified write. After explicit rejection, do not demand a reset of
+   a still-unpaired LAN device: have the operator use
+   `openclaw clawsat setup --retry-provisioning` with the original MAC, ID,
+   hostname and current IP. This is explicit approval to resend the SAME
+   retained key once, not permission to replace it. The core freshly checks
+   identity and the selected first-key mode before consent and again on a
+   fresh connection afterwards. Keep approval in the terminal, including
+   the plaintext warning for legacy. Never suggest downgrade/fallback.
+   For an uncertain result, normal setup remains verify-only; a timeout or
+   failed authentication is not evidence that the device is unpaired.
+   Provisioning recovery requires fresh positive evidence, not that inference.
+   If a recovery write is uncertain, stop retries and return to normal
+   verification/check device and config as described in the guide.
+   Only if the operator actually factory-resets the same unconfigured device
+   and rejoins Wi-Fi may they instead use `--retry-after-reset`. Do not
+   combine recovery flags or read, print, copy, move or delete files under
+   credentials/clawsat. Use the existing core for any future front end;
+   this workflow does not provide an agent pairing tool.
 6. On success, ask the operator to speak a short test question and confirm they
    heard the reply on that Voice PE. Connection evidence does not prove sound.
