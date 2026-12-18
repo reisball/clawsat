@@ -5,6 +5,17 @@ const NAME = "clawsat_setup";
 const TTL = 10 * 60_000;
 const ZERO_PSK = Buffer.alloc(32).toString("base64");
 const PROJECT = "Nabu Casa.Home Assistant Voice PE";
+const VERSION_TOKEN = /^[0-9A-Za-z.+-]{1,32}$/;
+// The gateway escapes these invisible characters before applying its 512-codepoint
+// warning limit. That renderer is not publicly exported by the SDK. Keep this
+// narrow display-length adapter aligned by the installed-SDK regression test.
+const APPROVAL_ESCAPED = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\u115F\u1160\u3164\uFFA0]/u;
+function approvalDisplayLength(text) {
+  let length = 0;
+  for (const char of text)
+    length += APPROVAL_ESCAPED.test(char) ? 4 + char.codePointAt(0).toString(16).length : 1;
+  return length;
+}
 const result = (value) => ({ content: [{ type: "text", text: JSON.stringify(value) }] });
 const fail = (message) => { throw new SetupError(message); };
 const fields = {
@@ -63,7 +74,8 @@ export function registerSetupAgent(api, deps = {}) {
       title: "ClawSat: approve this device and configuration",
       description: [
         mode === "legacy" ? "legacy PLAINTEXT key: LAN spies/spoofers can steal key."
-          : mode === "modern" ? "modern zero-PSK: unauthenticated peer." : "Verify only; no key write.",
+          : mode === "modern" ? `modern: ${recovery ? "send SAME" : "generate/send"} key, write config; unauthenticated zero-PSK peer.`
+            : "Verify only; no key write.",
         recovery === "retry-after-reset" ? "RESET confirmed; SAME key once."
           : recovery === "retry-provisioning" ? "Provisioning retry; SAME key once." : "",
         `IP ${input.host}; name ${input.serverName}; MAC ${input.mac}; ID ${input.id}; Room ${JSON.stringify(input.location)}; audio ${input.playbackHost}:${input.playbackPort}.`,
@@ -153,7 +165,9 @@ export function registerSetupAgent(api, deps = {}) {
               if (mode === "modern" && info.apiEncryptionProvisionable !== true) fail("No explicit modern provisioning support. No fallback attempted.");
               if (mode === "legacy" && (info.projectVersion !== "26.4.0" || info.esphomeVersion !== "2026.3.2" || info.apiEncryptionSupported !== true)) fail("Unsupported legacy first-key firmware.");
               const value = { owner, input: { ...input, serverName: info.name, mac: normalizeMac(info.macAddress) }, mode, recovery,
-                firmware: { projectVersion: info.projectVersion, esphomeVersion: info.esphomeVersion } };
+                firmware: Object.fromEntries(["projectVersion", "esphomeVersion"]
+                  .filter((field) => typeof info[field] === "string" && VERSION_TOKEN.test(info[field]))
+                  .map((field) => [field, info[field]])) };
               const inspectionId = retain(inspections, value);
               return result({ inspectionId, host: input.host, serverName: info.name, mac: value.input.mac,
                 mode, recovery, ...value.firmware, identityTrust: "device-reported",
@@ -170,8 +184,11 @@ export function registerSetupAgent(api, deps = {}) {
                 playbackPort: account.playbackPort ?? args.playbackPort ?? 8744 };
               planDevice(cfg, input);
               const plan = { ...inspection, input };
+              const description = approval(plan).description;
+              if (approvalDisplayLength(description) > 512)
+                fail("Room text exceeds the native approval display limit. Shorten it or replace unusual spaces, then plan again.");
               const planId = retain(plans, plan);
-              return result({ planId, input, mode: plan.mode, recovery: plan.recovery, approval: approval(plan).description });
+              return result({ planId, input, mode: plan.mode, recovery: plan.recovery, approval: description });
             }
             const plan = lookup(plans, args.planId);
             if (plan.owner !== owner) fail("Plan in this owner conversation first.");

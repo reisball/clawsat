@@ -54,6 +54,42 @@ test("actual SDK channel entry registers agent setup in full and tool-discovery 
       const sanitizer = await import(pathToFileURL(dist + sanitizerFile).href);
       assert.equal(sanitizer.n(sanitizer.a("x".repeat(513)), 512), true);
       assert.equal(sanitizer.n(sanitizer.a("x".repeat(512)), 512), false);
+      // Compare accepted/rejected plans against the actual gateway renderer,
+      // including invisible Unicode expansion and ordinary astral/text rooms.
+      const { registerSetupAgent } = await import("./src/setup-agent.mjs");
+      let setupTool;
+      registerSetupAgent({ on() {}, registerTool(factory) {
+        setupTool = factory.create({ senderIsOwner: true, sessionKey: "renderer-test",
+          requesterSenderId: "owner", assertInvocationCurrent() {} });
+      } }, {
+        readConfig: async () => ({}),
+        makeClient() { return {
+          isEncrypted: true, async connect() {}, disconnect() {},
+          capabilities: () => ({ voiceAssistant: { apiAudio: true } }),
+          deviceInfo: () => ({ name: "voice-test", macAddress: "aabbccddeeff",
+            projectName: "Nabu Casa.Home Assistant Voice PE", projectVersion: "1.0",
+            esphomeVersion: "2026.7.0", apiEncryptionProvisionable: true }),
+        }; },
+      });
+      const invokeSetup = async args => JSON.parse((await setupTool.execute("renderer", args)).content[0].text);
+      const inspected = await invokeSetup({ action: "inspect", host: "192.168.1.20" });
+      const planArgs = { action: "plan", inspectionId: inspected.inspectionId,
+        location: "Test room", playbackHost: "192.168.1.10" };
+      const base = await invokeSetup(planArgs);
+      const codepoints = [0xA0, 0x1680, ...Array.from({ length: 11 }, (_, i) => 0x2000 + i),
+        0x2028, 0x2029, 0x202F, 0x205F, 0x3000, 0x115F, 0x1160, 0x3164, 0xFFA0,
+        0xE9, 0x6F22, 0x1F642, 0x20, 0x22, 0x5C];
+      for (const point of codepoints) for (const repetitions of [1, 50, 100]) {
+        const location = String.fromCodePoint(point).repeat(repetitions);
+        if (location.length > 100) continue;
+        const expected = base.approval.replace(JSON.stringify("Test room"), JSON.stringify(location));
+        const overflow = sanitizer.n(sanitizer.a(expected), 512);
+        if (overflow) await assert.rejects(invokeSetup({ ...planArgs, location }), /native approval display/);
+        else {
+          const planned = await invokeSetup({ ...planArgs, location });
+          assert.equal(sanitizer.n(sanitizer.a(planned.approval), 512), false);
+        }
+      }
       const policyFile = readdirSync(dist).find(name => name.startsWith("agent-tools.before-tool-call.policy-") && name.endsWith(".mjs"));
       const policy = readFileSync(dist + policyFile, "utf8");
       const notifyStart = policy.indexOf("function notifyPluginApprovalResolution(");

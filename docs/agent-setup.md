@@ -14,7 +14,8 @@ does not configure Wi-Fi, add a WLAN or use another ESPHome client.
 
 1. Join the new/reset Voice PE to Wi-Fi and give the agent its LAN IPv4.
 2. The agent calls `inspect` with that IP. This is read-only: it reports name,
-   MAC, firmware and supported mode, without creating or sending a key.
+   MAC, bounded firmware version tokens and supported mode, without creating or
+   sending a key. Unsafe/non-version firmware fields are omitted.
    Modern zero-PSK Noise is tried first. Only an explicit plaintext protocol
    indicator permits a separate read-only legacy inspection; timeouts and
    ambiguous failures stop. Key writes never downgrade.
@@ -24,7 +25,9 @@ does not configure Wi-Fi, add a WLAN or use another ESPHome client.
 4. Tell the agent the room and any missing gateway LAN playback address/port.
    Existing playback settings are reused; the default port is 8744.
    The device ID defaults to its reported hostname; choose another if necessary.
-   The agent calls `plan` with the inspection ID and those settings.
+   The agent calls `plan` with the inspection ID and those settings. If the
+   gateway-rendered approval would exceed its display limit, planning refuses;
+   shorten the room text or replace unusual spaces before planning again.
 5. The agent calls `apply` with only the returned plan ID. OpenClaw presents
    native target-specific approval for that exact address/name/MAC, ID, room,
    playback settings, mode and recovery action. Allow once or deny.
@@ -84,7 +87,6 @@ modes using its actual isolated registerTool body and contract normalizers;
 the schema-diagnostic/lifecycle adapters are inert test doubles. Its native
 approval notifier and sanitized display limits are also checked in isolation.
 This is not a live gateway approval, complete plugin loader, or hardware/
-audibility test. The retained 2026.12.8 package could not complete entry loading
-because its local dependencies are incomplete; no replacement was downloaded.
+audibility test.
 The minimum declared OpenClaw 2026.11.10 has source-signature verification
 only; testing this path against its actual release package remains open.
