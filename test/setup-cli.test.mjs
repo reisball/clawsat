@@ -51,7 +51,7 @@ const hooks = registerHooks({
 after(() => { hooks.deregister(); delete globalThis[symbol]; });
 const { registerSetupCli } = await import("../src/setup-cli.mjs");
 
-function cliFixture(mode, approve) {
+function cliFixture(mode, approve, platform = "linux") {
   process.exitCode = 0;
   const events = [], output = [], registered = [];
   const key = Buffer.alloc(32, 27).toString("base64");
@@ -108,7 +108,16 @@ function cliFixture(mode, approve) {
   };
   registerSetupCli({registerCli: callback => callback({program: builder})});
   f.registered = registered;
-  f.run = (flags = {retryProvisioning: true}) => { f.flags = flags; return action(flags); };
+  // Exercise the interactive path with mocked storage on every host. The
+  // real permission test below remains POSIX-only.
+  f.run = async (flags = {retryProvisioning: true}) => {
+    f.flags = flags;
+    const descriptor = Object.getOwnPropertyDescriptor(process, "platform");
+    try {
+      Object.defineProperty(process, "platform", { value: platform });
+      return await action(flags);
+    } finally { Object.defineProperty(process, "platform", descriptor); }
+  };
   return f;
 }
 
@@ -434,18 +443,15 @@ test("real group-readable credential directory is actionable and unchanged witho
     process.exitCode = 0;
 });
 
-test("Windows keeps its early rejection before opening prompts or key storage", async () => {
-  const descriptor = Object.getOwnPropertyDescriptor(process, "platform");
-  try {
-    Object.defineProperty(process, "platform", {value: "win32"});
-    const cli = cliFixture("legacy", true);
-    cli.ask = () => assert.fail("Windows must not prompt");
-    cli.store.withKeyLock = () => assert.fail("Windows must not access the store");
-    await cli.run({});
-    assert.match(cli.errors.join(""), /requires a Linux or macOS gateway.*No device was contacted/);
-    assert.deepEqual(cli.events, []);
-    assert.equal(cli.interrupt, undefined);
-  } finally { Object.defineProperty(process, "platform", descriptor); process.exitCode = 0; }
+test("Windows keeps its early rejection before opening prompts or key storage", async (t) => {
+  t.after(() => { process.exitCode = 0; });
+  const cli = cliFixture("legacy", true, "win32");
+  cli.ask = () => assert.fail("Windows must not prompt");
+  cli.store.withKeyLock = () => assert.fail("Windows must not access the store");
+  await cli.run({});
+  assert.match(cli.errors.join(""), /requires a Linux or macOS gateway.*No device was contacted/);
+  assert.deepEqual(cli.events, []);
+  assert.equal(cli.interrupt, undefined);
 });
 
 test("legacy and modern reset recovery retain the same key and consent token", async () => {
