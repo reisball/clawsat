@@ -31,3 +31,8 @@ ClawSat subscribes only on an encrypted Native API connection and reconnects
 with a fresh client. It bounds PCM capture by size, silence and time, and converts
 supported TTS output to mono 48 kHz PCM16 WAV. Stock firmware fetches the URL supplied
 by its native `TTS_END` event. Sending a URL does not establish audibility; this local path is not retried automatically.
+
+A refused unencrypted or API-audio-incompatible connection is never subscribed.
+ClawSat disconnects it and retries that device independently with bounded
+backoff until shutdown. Refusal does not permanently stop a satellite while
+other configured devices are running.

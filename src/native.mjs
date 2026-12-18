@@ -38,18 +38,18 @@ export async function runNativeDevice({
       signal.throwIfAborted();
       if (!client.isEncrypted || !client.capabilities().voiceAssistant.apiAudio) {
         report("device.refused", { outcome: "encrypted-api-audio-required" });
-        return;
+      } else {
+        detach = attachSatellite({
+          client, events: VoiceAssistantEvent, peer: device.host, runTurn, playback, encode, externalAudio,
+          followUp: device.followUp, captureMs: device.captureMs, endSilenceMs: device.endSilenceMs,
+          minSpeechMs: device.minSpeechMs, rmsThreshold: device.rmsThreshold, report,
+        });
+        client.voiceAssistant.subscribe(VoiceAssistantSubscribeFlag.API_AUDIO);
+        report("device.connected", {});
+        retryMs = 1000;
+        await Promise.race([disconnected, stopped]);
+        if (!signal.aborted) report("device.disconnected", {});
       }
-      detach = attachSatellite({
-        client, events: VoiceAssistantEvent, peer: device.host, runTurn, playback, encode, externalAudio,
-        followUp: device.followUp, captureMs: device.captureMs, endSilenceMs: device.endSilenceMs,
-        minSpeechMs: device.minSpeechMs, rmsThreshold: device.rmsThreshold, report,
-      });
-      client.voiceAssistant.subscribe(VoiceAssistantSubscribeFlag.API_AUDIO);
-      report("device.connected", {});
-      retryMs = 1000;
-      await Promise.race([disconnected, stopped]);
-      if (!signal.aborted) report("device.disconnected", {});
     } catch {
       if (!signal.aborted) report("device.connect_failed", {});
     } finally {
