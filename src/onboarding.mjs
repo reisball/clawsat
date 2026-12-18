@@ -26,7 +26,7 @@ export function lanHost(host) {
   return first > 0 && first !== 127 && first < 224;
 }
 
-function privateLanHost(host) {
+export function privateLanHost(host) {
   const [a, b] = host.split(".").map(Number);
   return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)
     || (a === 169 && b === 254) || (a === 100 && b >= 64 && b <= 127);
@@ -109,7 +109,7 @@ async function verified(makeClient, input, psk, pause, signal, connectionProgres
 // retained credential or failed authentication implicitly authorizes a resend.
 export async function onboardVoicePe(input, {
   makeClient, readConfig, append, loadKey, saveKey, ensureKeyDurable, chooseMode, confirm,
-  retryAfterReset = false, retryProvisioning = false,
+  retryAfterReset = false, retryProvisioning = false, assertCurrent = () => {},
   generate = () => randomBytes(32).toString("base64"), pause = delay,
   signal, onProgress = silent,
 }) {
@@ -136,6 +136,7 @@ export async function onboardVoicePe(input, {
   let key = retained?.key;
   let outcome;
   async function checkRetainedKey() {
+    assertCurrent();
     onProgress({ key: "unconfirmed" });
     try {
       const current = await loadKey(input.mac);
@@ -199,6 +200,7 @@ export async function onboardVoicePe(input, {
       } else {
         key = generate();
         if (!validPsk(key)) throw new SetupError("No valid random key was generated. No request was sent.");
+        assertCurrent();
         checkpoint();
         onProgress({ key: "uncertain" });
         try { await saveKey(input.mac, { key, id: input.id, serverName: input.serverName }); }
@@ -214,6 +216,7 @@ export async function onboardVoicePe(input, {
         }
         onProgress({ key: "retained" });
       }
+      assertCurrent();
       checkpoint();
       keyRequestAttempted = true;
       onProgress({ device: "key-uncertain" });
@@ -233,12 +236,14 @@ export async function onboardVoicePe(input, {
   if (retry && outcome === "unknown") {
     throw new SetupError("The " + (retryAfterReset ? "reset" : "provisioning") + " retry write outcome is unknown. Configuration is unchanged and the protected key was retained. " + recovery);
   }
+  assertCurrent();
   if (!await verified(makeClient, input, key, pause, signal, connectionProgress)) {
     const message = outcome === "acknowledged" ? "The device acknowledged the key, but fresh encrypted verification failed."
       : outcome === "unknown" ? "The write outcome is unknown and fresh encrypted verification failed."
         : "Fresh encrypted verification with the retained key failed.";
     throw new SetupError(message + " Configuration is unchanged. " + recovery);
   }
+  assertCurrent();
   checkpoint();
   onProgress({ config: "uncertain" });
   try { await append(input); }

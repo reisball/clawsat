@@ -29,7 +29,7 @@ running its stock ESPHome firmware. Other devices have not been verified.
 
 1. Configure speech-to-text and text-to-speech on your OpenClaw gateway.
 2. [Install ClawSat](#installation) on the gateway.
-3. On Linux or macOS, run `openclaw clawsat setup` and follow the [Voice PE setup guide](docs/voice-pe-setup.md). On native Windows, use the manual environment-backed configuration below.
+3. On Linux or macOS, ask your owner-authorized agent to use the [agent-guided setup](docs/agent-setup.md), or run `openclaw clawsat setup` and follow the [Voice PE setup guide](docs/voice-pe-setup.md). On native Windows, use the manual environment-backed configuration below.
 4. Check that the gateway has applied the configuration. Say the wake word, ask a short question, and confirm the reply is audible on the Voice PE.
 
 ## Installation

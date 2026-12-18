@@ -1,42 +1,40 @@
 ---
 name: clawsat-voice-pe-setup
-description: Guide a person adding a new or reset ESPHome Voice PE to ClawSat on their existing LAN.
+description: Onboard or recover a Wi-Fi-connected ESPHome Voice PE through native owner-approved ClawSat tools.
 ---
 
-1. Explain that Wi-Fi enrollment and API pairing are separate. If the new
-   satellite is offline, point the operator to the Voice PE setup guide for
-   Improv. Do not suggest a reset for a working satellite.
-2. Ask the operator to verify the device's LAN IPv4, ESPHome hostname and MAC
-   in their router and physically identify that Voice PE. Ask what local
-   device ID and room name they want; do not ask for a pairing key or Wi-Fi
-   password.
-3. Have the operator run the plugin's interactive setup command,
-   openclaw clawsat setup, on the gateway host, as its OS user and in its
-   configured OpenClaw profile. Keep the key and device-write consent inside
-   that terminal. Do not run, automate, or confirm the command for them.
-4. Explain the two modes without suggesting fallback: legacy stock Voice PE
-   26.4.0 sends its first key in plaintext only after specific confirmation;
-   modern zero-PSK Noise requires explicit provisioning support and does not
-   authenticate the device during bootstrap. Reconnect proves only that the
-   responding peer holds the new key; it cannot detect bootstrap interception.
-5. Distinguish an explicit rejection from an unknown write or an acknowledged
-   but unverified write. After explicit rejection, do not demand a reset of
-   a still-unpaired LAN device: have the operator use
-   `openclaw clawsat setup --retry-provisioning` with the original MAC, ID,
-   hostname and current IP. This is explicit approval to resend the SAME
-   retained key once, not permission to replace it. The core freshly checks
-   identity and the selected first-key mode before consent and again on a
-   fresh connection afterwards. Keep approval in the terminal, including
-   the plaintext warning for legacy. Never suggest downgrade/fallback.
-   For an uncertain result, normal setup remains verify-only; a timeout or
-   failed authentication is not evidence that the device is unpaired.
-   Provisioning recovery requires fresh positive evidence, not that inference.
-   If a recovery write is uncertain, stop retries and return to normal
-   verification/check device and config as described in the guide.
-   Only if the operator actually factory-resets the same unconfigured device
-   and rejoins Wi-Fi may they instead use `--retry-after-reset`. Do not
-   combine recovery flags or read, print, copy, move or delete files under
-   credentials/clawsat. Use the existing core for any future front end;
-   this workflow does not provide an agent pairing tool.
-6. On success, ask the operator to speak a short test question and confirm they
-   heard the reply on that Voice PE. Connection evidence does not prove sound.
+1. Use the packaged agent setup guide (`docs/agent-setup.md`). Wi-Fi enrollment
+   via Improv is separate; never reset a working satellite merely to inspect it.
+   Ask for the new/reset Voice PE's LAN IPv4, then call `clawsat_setup` action
+   `inspect`. No keys or Wi-Fi passwords belong in tool arguments or chat.
+2. Explain the reported hostname, MAC, firmware and selected first-key mode.
+   These are device reports, not independently authenticated identity. Ask the
+   person to physically identify the Voice PE on their trusted LAN.
+   Modern zero-PSK Noise requires explicit provisioning support and does not
+   authenticate bootstrap identity. Legacy stock 26.4.0/2026.3.2 sends the first
+   key IN PLAINTEXT; observers/spoofers can learn it. Never write-downgrade.
+3. Ask the room and only genuinely missing gateway playback settings; reuse
+   configured settings. Port defaults to 8744; ID defaults to the reported
+   hostname. Call `plan` with the inspection ID and settings, explain the exact
+   target/mode, then `apply` with only the plan ID. Let OpenClaw obtain native
+   allow-once/deny approval. Never simulate approval, run the interactive CLI,
+   type human consent or create a substitute approval mechanism.
+4. Plans expire after ten minutes and are single-use. After cancellation,
+   stale plans or changed authority, stop; inspect/plan again if requested.
+   A retained key means normal recovery is verify-only: inspect with original
+   MAC/ID/hostname, current IP and recovery `verify`, then plan/apply normally.
+   Do not read, print, copy, delete or move protected credentials.
+5. Distinguish explicit rejection from uncertain or acknowledged-but-unverified
+   writes. A timeout/failed authentication is not proof of an unpaired device.
+   Explicit `retry-provisioning` recovery requires fresh first-key support and
+   native approval to resend the SAME retained key once without a reset.
+   Only after the person actually physically resets that same unconfigured
+   Voice PE and rejoins Wi-Fi may you choose `retry-after-reset`, set
+   `physicalResetConfirmed: true` in its plan and obtain the corresponding
+   native approval. Never combine recoveries, replace keys or retry an
+   ambiguous recovery write automatically. Return to verify-only and check
+   the device/configuration state.
+6. On success check configuration activation and channel enablement (existing
+   disabled state is preserved). Ask the person to speak a short test question
+   and confirm they heard this Voice PE's reply. Do not claim audibility or
+   hardware acceptance from offline tests or encrypted connectivity.

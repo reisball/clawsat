@@ -91,7 +91,7 @@ test("patched SDK refuses to open a fallback socket on an explicit Noise attempt
 
 function fixture({ mode = "legacy", confirmed = true, retained, write = true,
   verify = true, deviceInfo = info, storageError, commitError, bootstrapError, secondProbeError,
-  readbackError, corruptReadback, durabilityError, retryAfterReset = false, retryProvisioning = false, configAppearsAfterConfirm = false,
+  assertCurrent, readbackError, corruptReadback, durabilityError, retryAfterReset = false, retryProvisioning = false, configAppearsAfterConfirm = false,
   configAppearsDuringVerification = false, deviceInput = input, store,
   cfg = { channels: { clawsat: { enabled: false, devices: [{ id: "office",
     host: "192.0.2.16", serverName: "voice-office", pskEnv: "OFFICE_PSK", followUp: true }] } } },
@@ -127,7 +127,7 @@ function fixture({ mode = "legacy", confirmed = true, retained, write = true,
       config = { ...config, channels: { ...config.channels, clawsat: planDevice(config, data) } };
     },
     chooseMode: async () => { events.push("choose"); return mode; },
-    retryAfterReset, retryProvisioning,
+    retryAfterReset, retryProvisioning, assertCurrent,
     confirm: async ({ mode, retryAfterReset: resetConfirmed = false, retryProvisioning: provisioningConfirmed = false }) => {
       events.push("confirm:" + (resetConfirmed ? "reset:" : provisioningConfirmed ? "provisioning:" : "") + mode);
       if (configAppearsAfterConfirm) configureConcurrently();
@@ -435,5 +435,16 @@ test("recovery rejection, uncertainty and acknowledged-but-unverified remain dis
       await assert.rejects(ordinary.run(), /retained key failed/);
       assert.ok(!ordinary.events.some((event) => ["send", "choose", "save", "generate"].includes(event)));
     }
+  }
+});
+
+test("current authority is checked before credential creation and device send", async () => {
+  for (const stopAt of [1, 2]) {
+    let calls = 0;
+    const app = fixture({ assertCurrent() { if (++calls === stopAt) throw new Error("authority revoked"); } });
+    await assert.rejects(app.run(), /authority revoked/);
+    assert.ok(!app.events.includes("send"));
+    assert.ok(!app.events.includes("append"));
+    if (stopAt === 1) assert.ok(!app.events.includes("save"));
   }
 });

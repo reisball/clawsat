@@ -8,6 +8,7 @@ import { encodeAnnouncement, startPlaybackServer } from "./src/playback.mjs";
 
 import { EnvironmentKeyError, ManagedKeyError, resolveDevicePsk } from "./src/managed-key.mjs";
 import { DEVICE_ID, KEY_MAC } from "./src/onboarding.mjs";
+import { registerSetupAgent } from "./src/setup-agent.mjs";
 import { registerSetupCli } from "./src/setup-cli.mjs";
 
 import { HttpAudioCredentialError, resolveHttpAudio, validOutputConfig } from "./src/http-audio.mjs";
@@ -112,5 +113,6 @@ const plugin = {
 export default defineChannelPluginEntry({
   id: channel, name: meta.label, description: meta.blurb, plugin,
   registerCliMetadata: registerSetupCli,
+  registerFull: registerSetupAgent,
   setRuntime(value) { runtime = value; },
 });
