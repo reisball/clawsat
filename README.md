@@ -9,6 +9,7 @@ No Home Assistant server, separate relay, or firmware change is required.
 - [Voice PE setup](docs/voice-pe-setup.md) — connect, pair, and test your device.
 - [Voice and recording options](docs/voice-and-recording.md) — customize prompts, room context, and recording sensitivity.
 - [HTTP audio playback](docs/http-audio.md) — configure an external audio receiver.
+- [Turn cancellation and cleanup](docs/turn-lifecycle.md) — understand teardown and provider timeout boundaries.
 - [Diagnostics and validation](docs/diagnostics.md) — check gateway logs, playback, and tests.
 - [Contributing](CONTRIBUTING.md) — report issues, develop, and validate changes.
 

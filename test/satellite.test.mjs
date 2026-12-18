@@ -116,10 +116,14 @@ test("disconnect aborts a pending turn; late provider output cannot trigger play
   });
   device.start();
   device.capture();
-  detach();
+  let drained = false;
+  const drain = detach().then(() => { drained = true; });
   assert.equal(signal.aborted, true);
-  resolve({ kind: "audio" });
   await setImmediate();
+  const premature = drained;
+  resolve({ kind: "audio" });
+  await drain;
+  assert.equal(premature, false, "detach must join the pending runTurn");
   assert.equal(device.frames.some(([name]) => name === "TTS_END"), false);
 });
 
@@ -263,4 +267,205 @@ test("native shutdown aborts and drains external cleanup without late local fall
   release();
   await job;
   assert.equal(device.frames.some(([event]) => event === "TTS_END"), false);
+});
+
+// Deliberately non-cooperative providers make ownership (not just notification
+// of abort) observable. Late success and late rejection must both be joined.
+function pendingStage(stage) {
+  const entered = Promise.withResolvers();
+  const pending = Promise.withResolvers();
+  const calls = [];
+  let signal;
+  let filePath;
+  const pause = async (name, value) => {
+    calls.push(name);
+    if (name === stage) {
+      entered.resolve();
+      await pending.promise;
+    }
+    return value;
+  };
+  const params = {
+    api: { config: {}, runtime: {
+      mediaUnderstanding: { async transcribeAudioFile(input, execution) {
+        filePath = input.filePath;
+        assert.equal(execution.signal, signal);
+        return pause("stt", { text: "fixture transcript" });
+      } },
+      channel: { inbound: { async dispatch(input) {
+        assert.equal(input.replyOptions.abortSignal, signal);
+        await pause("agent");
+        await input.delivery.deliver({ text: "fixture reply" }, { kind: "final" });
+        return { dispatched: true, admission: { kind: "dispatch" } };
+      } } },
+    } },
+    accountId: "test",
+    route: { agentId: "test", channel: "clawsat", accountId: "test", sessionKey: "agent:test:clawsat:test:direct:fixture" },
+    ctxPayload: { SessionKey: "agent:test:clawsat:test:direct:fixture" },
+    synthesizeSpeech(input) {
+      // Buffered SDK synthesis has no caller AbortSignal parameter.
+      assert.deepEqual(Object.keys(input).sort(), ["accountId", "agentId", "cfg", "channel", "text"]);
+      return pause("tts", { success: true, audioBuffer: Buffer.from("audio"), outputFormat: "wav", fileExtension: ".wav" });
+    },
+  };
+  return {
+    entered: entered.promise, release: pending.resolve, reject: pending.reject, calls,
+    get signal() { return signal; },
+    get filePath() { return filePath; },
+    runTurn(input) { signal = input.signal; return runOpenClawVoiceTurn({ ...params, ...input }); },
+    encode(input) { assert.equal(input.signal, signal); return pause("encoding", Buffer.from("encoded")); },
+    ...(stage === "http" ? { externalAudio: {
+      play(_speech, receivedSignal) {
+        assert.equal(receivedSignal, signal);
+        return pause("http", { state: "completed", success: true });
+      },
+    } } : {}),
+    playback: { publish() { assert.fail("cancelled turn must never publish"); } },
+  };
+}
+
+for (const stage of ["stt", "agent", "tts", "encoding", "http"]) {
+  for (const ending of ["detach", "timeout", "cancel", "shutdown"]) {
+    // HTTP output takes over with its own bounded budget, not responseMs.
+    if (stage === "http" && ending === "timeout") continue;
+    for (const outcome of ["resolve", "reject"]) {
+      test(`${ending} joins pending ${stage} on late ${outcome}`, { timeout: 5000 }, async (t) => {
+        if (ending === "timeout") t.mock.timers.enable({ apis: ["setTimeout"] });
+        const fx = pendingStage(stage);
+        const client = new Device();
+        const ended = Promise.withResolvers();
+        const connected = Promise.withResolvers();
+        const stop = new AbortController();
+        const report = (event) => {
+          if (event === "turn.ended") ended.resolve();
+          if (event === "device.connected") connected.resolve();
+        };
+        let job;
+        let detach;
+        if (ending === "shutdown") {
+          job = runNativeDevice({ ...fx, device: { host: "127.0.0.1" },
+            psk: Buffer.alloc(32).toString("base64"), signal: stop.signal,
+            makeClient: () => client, report });
+          await connected.promise;
+        } else {
+          detach = attachSatellite({ ...fx, client, events: VoiceAssistantEvent,
+            responseMs: 90_000, report });
+        }
+        client.start();
+        client.capture();
+        await fx.entered;
+        if (ending === "timeout") t.mock.timers.tick(90_000);
+        else if (ending === "shutdown") stop.abort();
+        else if (ending === "detach") detach();
+        else if (ending === "cancel") client.emit("voiceAssistantRequest", { start: false });
+        await ended.promise;
+        assert.equal(fx.signal.aborted, true);
+        let drained = false;
+        const drain = (job ?? detach()).then(() => { drained = true; });
+        if (detach) assert.equal(detach(), detach(), "detach is idempotent while draining");
+        await setImmediate();
+        const premature = drained;
+        if (outcome === "reject") fx.reject(new Error("late fixture failure"));
+        else fx.release();
+        await drain;
+        assert.equal(premature, false, "owned work must really settle before drain completes");
+        assert.equal(client.frames.some(([event]) => ["TTS_END", "INTENT_END"].includes(event)), false);
+        assert.equal(fx.calls.at(-1), stage, "no later pipeline stage after abort");
+        const { stat } = await import("node:fs/promises");
+        await assert.rejects(stat(fx.filePath), { code: "ENOENT" });
+      });
+    }
+  }
+}
+
+test("drain includes multiple cancelled turns, including work no longer current", async () => {
+  const client = new Device();
+  const pending = [];
+  const detach = attachSatellite({ client, events: VoiceAssistantEvent,
+    runTurn({ signal }) { const task = Promise.withResolvers(); pending.push({ ...task, signal }); return task.promise; },
+    encode() { assert.fail("stale encoding"); },
+  });
+  for (let n = 0; n < 2; n++) {
+    client.start(); client.capture();
+    client.emit("voiceAssistantRequest", { start: false });
+  }
+  let drained = false;
+  const drain = detach().then(() => { drained = true; });
+  pending[1].resolve({ kind: "audio" });
+  await setImmediate();
+  const premature = drained;
+  pending[0].reject(new Error("older turn failed late"));
+  await drain;
+  assert.equal(premature, false);
+  assert.ok(pending.every(({ signal }) => signal.aborted));
+});
+
+test("reentrant detach in runTurn still owns that processing task", async () => {
+  const client = new Device();
+  const pending = Promise.withResolvers();
+  let drain;
+  let drained = false;
+  const detach = attachSatellite({ client, events: VoiceAssistantEvent,
+    runTurn() { drain = detach().then(() => { drained = true; }); return pending.promise; },
+    encode() { assert.fail("stale encoding"); },
+  });
+  client.start(); client.capture();
+  await setImmediate();
+  const premature = drained;
+  pending.resolve({ kind: "audio" });
+  await drain;
+  assert.equal(premature, false);
+});
+
+test("native disconnect cannot reconnect before old provider settlement", async () => {
+  const { setTimeout: delay } = await import("node:timers/promises");
+  const stop = new AbortController();
+  const pending = Promise.withResolvers();
+  const connected = Promise.withResolvers();
+  const reconnected = Promise.withResolvers();
+  const first = new Device();
+  let connections = 0;
+  let turnSignal;
+  const job = runNativeDevice({ device: { host: "127.0.0.1" },
+    psk: Buffer.alloc(32).toString("base64"), signal: stop.signal,
+    makeClient() { return ++connections === 1 ? first : new Device(); },
+    report(event) {
+      if (event === "device.connected") (connections === 1 ? connected : reconnected).resolve();
+    },
+    runTurn({ signal }) { turnSignal = signal; return pending.promise; },
+    encode() { assert.fail("stale encoding"); },
+  });
+  await connected.promise;
+  first.start(); first.capture(); first.disconnect();
+  assert.equal(turnSignal.aborted, true);
+  await delay(1100); // Longer than the unchanged one-second reconnect delay.
+  const premature = connections;
+  pending.reject(new Error("disconnected provider settled"));
+  await reconnected.promise;
+  stop.abort();
+  await job;
+  assert.equal(premature, 1);
+  assert.equal(connections, 2);
+});
+
+test("cooperative provider cancellation drains shutdown without a grace-period timer", async () => {
+  const client = new Device();
+  const stop = new AbortController();
+  const connected = Promise.withResolvers();
+  let aborted = false;
+  const job = runNativeDevice({ device: { host: "127.0.0.1" },
+    psk: Buffer.alloc(32).toString("base64"), signal: stop.signal,
+    makeClient: () => client,
+    report(event) { if (event === "device.connected") connected.resolve(); },
+    runTurn({ signal }) {
+      return new Promise((_resolve, reject) => signal.addEventListener("abort", () => {
+        aborted = true;
+        reject(signal.reason);
+      }, { once: true }));
+    },
+  });
+  await connected.promise;
+  client.start(); client.capture(); stop.abort();
+  await job;
+  assert.equal(aborted, true);
 });

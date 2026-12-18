@@ -163,3 +163,10 @@ test("a stalled JSON response is bounded by the request deadline", async (t) => 
   assert.equal(result.state, "outcome_unknown");
   assert.deepEqual(calls, ["POST", "GET"]);
 });
+
+test("pending HTTP output settles on its own request budget without replay", async (t) => {
+  const { url, calls } = await receiver(t, () => {});
+  const result = await fixture(url, { requestMs: 20, timeoutMs: 100 }).play({}, new AbortController().signal);
+  assert.equal(result.state, "outcome_unknown");
+  assert.deepEqual(calls, ["POST"]);
+});

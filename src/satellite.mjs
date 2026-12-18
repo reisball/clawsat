@@ -23,7 +23,9 @@ export function attachSatellite({
   let current;
   let clip;
   let nextConversationId;
-  const external = new Set();
+  // Keep ownership independent of current: timeout/cancel ends the protocol
+  // turn immediately, but its provider/encoder/output may still be settling.
+  const processing = new Set();
   let drain;
   function send(event, fields = {}) {
     va.sendEvent(events[event], Object.entries(fields).map(([name, value]) => ({ name, value })));
@@ -66,10 +68,7 @@ export function attachSatellite({
       if (externalAudio) {
         // The HTTP client owns a separate bounded budget. No replay or fallback.
         clearTimeout(turn.timer);
-        const pending = externalAudio.play(result, signal);
-        external.add(pending);
-        let output;
-        try { output = await pending; } finally { external.delete(pending); }
+        const output = await externalAudio.play(result, signal);
         try {
           report("output.http", { turnId: turn.id, outcome: output.state, errorCode: output.errorCode });
         } catch {} // Diagnostics cannot affect routing.
@@ -98,7 +97,12 @@ export function attachSatellite({
     turn.processing = true;
     clearTimeout(turn.timer);
     turn.timer = setTimeout(() => end(turn, "failed"), responseMs);
-    void process(turn);
+    // Register before invoking user/SDK work, even if it detaches reentrantly.
+    const task = Promise.withResolvers();
+    processing.add(task.promise);
+    // Observe both outcomes immediately, including unexpected diagnostic errors.
+    task.promise.then(() => processing.delete(task.promise), () => processing.delete(task.promise));
+    process(turn).then(task.resolve, task.reject);
   }
   const request = client.on("voiceAssistantRequest", ({ start, conversationId }) => {
     if (!active || !client.isEncrypted) return;
@@ -157,7 +161,7 @@ export function attachSatellite({
     if (current) end(current, "disconnected");
     clip?.revoke();
     clip = undefined;
-    drain = Promise.allSettled(external);
+    drain = Promise.allSettled(processing);
     return drain;
   };
 }
