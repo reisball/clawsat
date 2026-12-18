@@ -177,11 +177,40 @@ test("per-device RMS threshold and minimum duration retain quiet brief speech bu
     assert.equal(calls, 0, "speech alone does not end capture");
     client.emit("voiceAssistantAudio", { data: Buffer.alloc(22400) });
     assert.equal(calls, Number(accepted), "quiet after accepted speech ends capture");
-    if (!accepted) client.emit("voiceAssistantAudio", { data: Buffer.alloc(0), last: true });
+    if (!accepted) client.emit("voiceAssistantAudio", { data: Buffer.alloc(0), end: true });
     await setImmediate();
     assert.equal(calls, Number(accepted), "end-of-stream cannot admit insufficient speech");
-    detach();
+    await detach();
   }
+});
+
+test("SDK end closes short input immediately and dispatches the next utterance without silence", async (t) => {
+  const client = new Device();
+  const outcomes = [];
+  const captures = [];
+  const detach = attachSatellite({
+    client, events: VoiceAssistantEvent,
+    report(event, details) { if (event === "turn.ended") outcomes.push(details.outcome); },
+    async runTurn({ pcm }) { captures.push(pcm); return { kind: "empty-reply" }; },
+  });
+  t.after(detach);
+  const count = (event) => client.frames.filter(([name]) => name === event).length;
+  const voice = Buffer.alloc(3200, 0x10); // 100 ms of voiced PCM16
+  client.start();
+  client.emit("voiceAssistantAudio", { data: voice.subarray(0, 640) });
+  client.emit("voiceAssistantAudio", { data: Buffer.alloc(0), end: true });
+  assert.deepEqual(outcomes, ["empty-input"]);
+  assert.equal(count("RUN_END"), 1);
+  assert.equal(captures.length, 0);
+
+  client.start();
+  assert.equal(count("RUN_START"), 2);
+  client.emit("voiceAssistantAudio", { data: voice, end: true });
+  client.emit("voiceAssistantAudio", { data: Buffer.alloc(0), end: true });
+  await setImmediate();
+  assert.deepEqual(captures, [voice]);
+  assert.deepEqual(outcomes, ["empty-input", "empty-reply"]);
+  assert.equal(count("RUN_END"), 2);
 });
 
 test("HTTP output ends Assist once without a local clip or fallback", async (t) => {
