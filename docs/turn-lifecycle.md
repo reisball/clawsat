@@ -34,6 +34,6 @@ There is no fixed grace period. A provider that ignores its timeout and never se
 
 ## Offline regression coverage
 
-After `npm ci`, run `node --unhandled-rejections=strict --test`. Fixtures hold transcription, dispatch, synthesis, encoding and HTTP output open while testing cancellation, timeouts, disconnect and shutdown. Tests also cover late failures, multiple old turns, reentrant cleanup, temporary files and reconnect ordering. FFmpeg and loopback HTTP checks exercise aborts and time limits without a satellite.
+After `npm ci`, run `npm test`. For a focused strict rejection check, use `node --unhandled-rejections=strict --test test/satellite.test.mjs`. Fixtures hold transcription, dispatch, synthesis, encoding and HTTP output open while testing cancellation, timeouts, disconnect and shutdown. Tests also cover late failures, multiple old turns, reentrant cleanup, temporary files and reconnect ordering. FFmpeg and loopback HTTP checks exercise aborts and time limits without a satellite.
 
 [Developer checks](https://github.com/reisball/clawsat/blob/main/CONTRIBUTING.md) · [Hardware checks](diagnostics.md#automated-tests-and-hardware-checks)

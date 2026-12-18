@@ -18,7 +18,9 @@ function fixture() {
         assert.equal(input.agentId, "test");
         assert.deepEqual(input.scopeContext, { sessionKey: route.sessionKey, channel: "clawsat", chatType: "direct" });
         file = input.filePath;
-        assert.equal((await stat(file)).mode & 0o777, 0o600);
+        const info = await stat(file);
+        assert.ok(info.isFile());
+        if (process.platform !== "win32") assert.equal(info.mode & 0o777, 0o600);
         const wav = await readFile(file);
         assert.equal(wav.toString("ascii", 0, 4), "RIFF");
         assert.deepEqual(wav.subarray(44), pcm);

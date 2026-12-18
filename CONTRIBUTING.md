@@ -19,7 +19,7 @@ Include ClawSat commit or version, OpenClaw, Node.js, OS, output mode and releva
 
 Use npm, FFmpeg and Node.js. The standalone plugin declares Node.js 22.20 or newer. When testing with OpenClaw, use a runtime supported by that host too. For OpenClaw 2026.11.10 and 2026.12.3, use Node 24.16+ within 24.x or 26.1+. [Check a different version](docs/setup.md#1-prepare-the-gateway).
 
-Run the full suite in a POSIX environment. Linux under WSL is an option on Windows. The native Windows suite has [known platform-specific failures](https://github.com/reisball/clawsat/issues/35) involving CLI prompts, filesystem modes and HTTP buffering. Keep tests for manual environment credentials and rejection of guided Windows setup.
+Run the same npm commands on Linux and native Windows. Make sure Node.js, npm and FFmpeg are all on PATH. Use a Linux filesystem for a WSL checkout so the permission checks see POSIX modes.
 
 ```sh
 npm ci
@@ -53,6 +53,23 @@ npm test
 ```
 
 Without the corresponding package or artifact list, these tests can skip. A change to a bundled source layout may require updating the artifact fixture. Isolated registration does not exercise a live approval.
+
+On native Windows, use PowerShell with a local 2026.12.13 package. Replace the example path.
+
+```powershell
+$env:OPENCLAW_TEST_SDK_ROOT = 'C:\path\to\node_modules\openclaw'
+$env:CLAWSAT_OPENCLAW_ARTIFACTS = ConvertTo-Json -InputObject @($env:OPENCLAW_TEST_SDK_ROOT) -Compress
+npm.cmd test
+```
+
+### Platform coverage
+
+| Environment | Checks with both SDK fixtures enabled |
+| --- | --- |
+| Ubuntu 24.04 under WSL, Node 24.16.0, FFmpeg 7.0.2 | Full suite including managed credentials and file permissions |
+| Native Windows, Node 24.22.3, FFmpeg 8.1.1 | Environment credentials, guided setup rejection, adapter assertions and playback. Three POSIX checks skip and managed-key sibling combinations run only on POSIX. |
+
+Interactive CLI tests simulate Linux with mocked storage on either host. Real filesystem tests use the host's own permission model. The slow-download fixture holds writes above the response high-water mark to ensure a pending transfer even when loopback can buffer the complete WAV. A separate full-size GET exercises normal delivery.
 
 Offline tests use synthetic audio, local HTTP and SDK doubles. Keep live dispatch, firmware compatibility and audibility separate. For authorized hardware tests, record versions, output mode, whether the first reply and follow-up were heard, failure behavior and reconnect results. [Use the validation checklist](docs/diagnostics.md#automated-tests-and-hardware-checks). Never reset, re-pair, deploy to or modify someone else's device without agreement.
 
