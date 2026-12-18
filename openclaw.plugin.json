@@ -2,6 +2,7 @@
   "id": "clawsat",
   "name": "ClawSat",
   "categories": ["voice"],
+  "contracts": { "tools": ["clawsat_setup"] },
   "channels": [
     "clawsat"
   ],

@@ -90,8 +90,8 @@ test("patched SDK refuses to open a fallback socket on an explicit Noise attempt
 });
 
 function fixture({ mode = "legacy", confirmed = true, retained, write = true,
-  verify = true, deviceInfo = info, storageError, commitError, bootstrapError, secondProbeError,
-  readbackError, corruptReadback, durabilityError, retryAfterReset = false, retryProvisioning = false, configAppearsAfterConfirm = false,
+  verify = true, deviceInfo = info, storageError, commitError, beforeAppend, bootstrapError, secondProbeError,
+  assertCurrent, readbackError, corruptReadback, durabilityError, retryAfterReset = false, retryProvisioning = false, configAppearsAfterConfirm = false,
   configAppearsDuringVerification = false, deviceInput = input, store,
   cfg = { channels: { clawsat: { enabled: false, devices: [{ id: "office",
     host: "192.0.2.16", serverName: "voice-office", pskEnv: "OFFICE_PSK", followUp: true }] } } },
@@ -124,10 +124,11 @@ function fixture({ mode = "legacy", confirmed = true, retained, write = true,
     append: async (data) => {
       events.push("append");
       if (commitError) throw Error("config write");
+      beforeAppend?.(data);
       config = { ...config, channels: { ...config.channels, clawsat: planDevice(config, data) } };
     },
     chooseMode: async () => { events.push("choose"); return mode; },
-    retryAfterReset, retryProvisioning,
+    retryAfterReset, retryProvisioning, assertCurrent,
     confirm: async ({ mode, retryAfterReset: resetConfirmed = false, retryProvisioning: provisioningConfirmed = false }) => {
       events.push("confirm:" + (resetConfirmed ? "reset:" : provisioningConfirmed ? "provisioning:" : "") + mode);
       if (configAppearsAfterConfirm) configureConcurrently();
@@ -436,4 +437,44 @@ test("recovery rejection, uncertainty and acknowledged-but-unverified remain dis
       assert.ok(!ordinary.events.some((event) => ["send", "choose", "save", "generate"].includes(event)));
     }
   }
+});
+
+test("current authority is checked before credential creation and device send", async () => {
+  for (const stopAt of [1, 2]) {
+    let calls = 0;
+    const app = fixture({ assertCurrent() { if (++calls === stopAt) throw new Error("authority revoked"); } });
+    await assert.rejects(app.run(), /authority revoked/);
+    assert.ok(!app.events.includes("send"));
+    assert.ok(!app.events.includes("append"));
+    if (stopAt === 1) assert.ok(!app.events.includes("save"));
+  }
+});
+
+test("an unconfirmed configuration commit retains its diagnostic cause", async () => {
+  const app = fixture({ commitError: true });
+  await assert.rejects(app.run(), error => {
+    assert.match(error.message, /configuration commit was not confirmed/);
+    assert.equal(error.cause?.message, "config write");
+    return true;
+  });
+});
+
+test("core rejects embedded room substitutions both at admission and configuration revalidation", async () => {
+  const name = "CLAWSAT_TEST_LITERAL_ROOM", previous = process.env[name];
+  process.env[name] = "synthetic-room-substitution";
+  try {
+    const location = "Office ${CLAWSAT_TEST_LITERAL_ROOM} east";
+    const denied = fixture({ deviceInput: { ...input, location } });
+    await assert.rejects(denied.run(), /environment.*template/i);
+    assert.deepEqual(denied.events, []);
+    const app = fixture({ deviceInput: { ...input }, beforeAppend(data) { data.location = location; } });
+    const before = structuredClone(app.config());
+    await assert.rejects(app.run(), error => {
+      assert.match(error.message, /configuration commit was not confirmed/);
+      assert.match(error.cause.message, /environment.*template/i);
+      return true;
+    });
+    assert.deepEqual(app.config(), before);
+    assert.ok(!JSON.stringify(app.config()).includes(process.env[name]));
+  } finally { if (previous === undefined) delete process.env[name]; else process.env[name] = previous; }
 });
