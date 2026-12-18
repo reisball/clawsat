@@ -10,6 +10,7 @@ const localSampleRate = 48_000;
 const localPcmBytes = localDurationSeconds * localSampleRate * 2;
 const wavHeaderBytes = 44;
 const maxLocalWavBytes = localPcmBytes + wavHeaderBytes;
+const maxTransferMs = 120_000;
 // Use only known, force-selected demuxers. Never hand ffmpeg a provider URL,
 // filename, auto-detected playlist, or input protocol other than the pipe.
 const demuxers = new Map([
@@ -102,11 +103,18 @@ export async function startPlaybackServer({ host, port, ttlMs = 45_000 }) {
     clearTimeout(clip.timer);
     for (const response of clip.inFlight) response.destroy();
   }
+  function expire(path) {
+    const clip = clips.get(path);
+    if (!clip) return;
+    clip.expired = true;
+    // Keep admitted transfers revocable and counted against the clip budget.
+    if (clip.inFlight.size === 0) remove(path);
+  }
   const server = createServer({ maxHeaderSize: 4096, requestTimeout: 8000, headersTimeout: 4000 }, (req, res) => {
     const clip = clips.get(req.url);
     const peer = normalizeIp(req.socket.remoteAddress);
     const headers = { "Cache-Control": "no-store", "Connection": "close" };
-    if (!clip || Date.now() >= clip.expiry || peer !== clip.peer || !["GET", "HEAD"].includes(req.method)) {
+    if (!clip || clip.expired || Date.now() >= clip.expiry || peer !== clip.peer || !["GET", "HEAD"].includes(req.method)) {
       res.writeHead(404, headers).end();
       return;
     }
@@ -122,7 +130,13 @@ export async function startPlaybackServer({ host, port, ttlMs = 45_000 }) {
     });
     if (partial) headers["Content-Range"] = "bytes " + from + "-" + end + "/" + clip.audio.length;
     clip.inFlight.add(res);
-    res.once("close", () => clip.inFlight.delete(res));
+    // An idle timeout alone can be kept alive indefinitely by a trickle reader.
+    const deadline = setTimeout(() => res.destroy(), maxTransferMs).unref();
+    res.once("close", () => {
+      clearTimeout(deadline);
+      clip.inFlight.delete(res);
+      if (clip.inFlight.size === 0 && (clip.expired || Date.now() >= clip.expiry)) remove(req.url);
+    });
     res.writeHead(partial ? 206 : 200, headers).end(req.method === "GET" ? clip.audio.subarray(from, end + 1) : undefined);
   });
   server.maxConnections = 16;
@@ -145,8 +159,8 @@ export async function startPlaybackServer({ host, port, ttlMs = 45_000 }) {
       }
       const path = "/speech/" + randomBytes(24).toString("base64url") + ".wav";
       clips.set(path, {
-        audio: Buffer.from(audio), peer, expiry: Date.now() + ttlMs, inFlight: new Set(),
-        timer: setTimeout(() => remove(path), ttlMs).unref(),
+        audio: Buffer.from(audio), peer, expiry: Date.now() + ttlMs, expired: false, inFlight: new Set(),
+        timer: setTimeout(() => expire(path), ttlMs).unref(),
       });
       return { url: base + path, revoke: () => remove(path) };
     },

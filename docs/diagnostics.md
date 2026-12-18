@@ -45,6 +45,19 @@ HTTP. Keep the listener on a trusted LAN, restrict it to the device network,
 and do not forward it through a proxy or NAT. Playback URLs are random,
 short-lived, and checked against the configured device address.
 
+The URL admits new GET/HEAD requests for 45 seconds. Expiry refuses new
+requests (including range requests) but does not stop a transfer already
+admitted. Each response remains subject to a seven-second socket idle timeout
+and a hard 120-second transfer deadline from admission. Explicit revocation,
+disconnect cleanup and server shutdown still release active transfers. The
+eight-clip budget includes expired clips with transfers still in flight; their
+slots are released when the last response closes. The 16-connection limit and
+90-second / 8,640,044-byte local WAV limit are unchanged.
+
+Offline slow-reader tests cover full and range delivery across expiry, resource
+limits and cleanup. They do not prove audible completion: separately check a
+reply of at least 60 seconds on the Voice PE before claiming hardware acceptance.
+
 ClawSat subscribes only on an encrypted Native API connection and reconnects
 with a fresh client. It bounds PCM capture by size, silence and time, and converts
 supported TTS output to mono 48 kHz PCM16 WAV. Stock firmware fetches the URL supplied

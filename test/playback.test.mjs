@@ -82,3 +82,166 @@ test("the 90-second Voice PE WAV fits both the encoder and HTTP server", async (
   assert.equal(response.headers.get("content-length"), String(wav.length));
   assert.throws(() => server.publish(Buffer.concat([wav, Buffer.alloc(2)]), "127.0.0.1"), /admit/);
 });
+
+// A paused reader keeps a maximum-sized WAV larger than the loopback send buffer.
+async function pausedDownload(url, headers = {}) {
+  const { get } = await import("node:http");
+  return await new Promise((resolve, reject) => {
+    const request = get(url, { headers, agent: false }, (response) => {
+      response.pause();
+      const chunks = [];
+      response.on("data", (chunk) => chunks.push(chunk));
+      response.on("error", () => {});
+      const done = new Promise((finish) => response.once("close", () => finish({
+        complete: response.complete, body: Buffer.concat(chunks),
+      })));
+      resolve({ response, done });
+    });
+    request.on("error", reject);
+  });
+}
+
+function largeClip() {
+  const wav = Buffer.alloc(44 + 90 * 96000, 0x61);
+  wav.write("RIFF");
+  return wav;
+}
+
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+test("admitted slow full and range GETs survive expiry; new GET/HEAD are refused", async (t) => {
+  for (const partial of [false, true]) {
+    await t.test(partial ? "range" : "full", async (t) => {
+      const server = await startPlaybackServer({ host: "127.0.0.1", port: 0, ttlMs: 200 });
+      t.after(() => server.close());
+      const wav = largeClip();
+      const target = server.publish(wav, "127.0.0.1");
+      const transfer = await pausedDownload(target.url, partial ? { range: "bytes=44-" } : {});
+      t.after(() => transfer.response.destroy());
+      assert.equal(transfer.response.statusCode, partial ? 206 : 200);
+      if (partial) assert.equal(transfer.response.headers["content-range"], `bytes 44-${wav.length - 1}/${wav.length}`);
+      await delay(350);
+      assert.equal((await fetch(target.url)).status, 404);
+      assert.equal((await fetch(target.url, { method: "HEAD" })).status, 404);
+      transfer.response.resume();
+      const result = await transfer.done;
+      assert.equal(result.complete, true, `received ${result.body.length} bytes before close`);
+      assert.deepEqual(result.body, partial ? wav.subarray(44) : wav);
+    });
+  }
+});
+
+test("expired in-flight clips count toward capacity until completion or disconnect", async (t) => {
+  for (const disconnect of [false, true]) {
+    await t.test(disconnect ? "disconnect" : "completion", async (t) => {
+      const server = await startPlaybackServer({ host: "127.0.0.1", port: 0, ttlMs: 200 });
+      t.after(() => server.close());
+      const target = server.publish(largeClip(), "127.0.0.1");
+      const transfer = await pausedDownload(target.url);
+      t.after(() => transfer.response.destroy());
+      await delay(350);
+      const small = pcmToWav(Buffer.alloc(160));
+      for (let i = 0; i < 7; i++) server.publish(small, "127.0.0.1");
+      assert.throws(() => server.publish(small, "127.0.0.1"), /admit/);
+      if (disconnect) transfer.response.destroy();
+      else transfer.response.resume();
+      await transfer.done;
+      // The server observes the peer close on a subsequent I/O turn.
+      await delay(30);
+      server.publish(small, "127.0.0.1").revoke();
+    });
+  }
+});
+
+test("revoke and shutdown destroy admitted responses even after expiry", async (t) => {
+  for (const shutdown of [false, true]) {
+    await t.test(shutdown ? "shutdown" : "revoke", async (t) => {
+      const server = await startPlaybackServer({ host: "127.0.0.1", port: 0, ttlMs: 200 });
+      t.after(() => server.close());
+      const target = server.publish(largeClip(), "127.0.0.1");
+      const transfer = await pausedDownload(target.url);
+      t.after(() => transfer.response.destroy());
+      await delay(350);
+      if (shutdown) await server.close();
+      else target.revoke();
+      transfer.response.resume();
+      assert.equal((await transfer.done).complete, false);
+      if (!shutdown) assert.equal((await fetch(target.url)).status, 404);
+      target.revoke(); // repeated cleanup is safe
+    });
+  }
+});
+
+test("admitted responses have a hard 120-second deadline independent of URL TTL", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const server = await startPlaybackServer({ host: "127.0.0.1", port: 0, ttlMs: 200 });
+  t.after(() => server.close());
+  const target = server.publish(largeClip(), "127.0.0.1");
+  const transfer = await pausedDownload(target.url);
+  t.after(() => transfer.response.destroy());
+  t.mock.timers.tick(200);
+  assert.equal((await fetch(target.url)).status, 404);
+  t.mock.timers.tick(119799);
+  const small = pcmToWav(Buffer.alloc(160));
+  const others = Array.from({ length: 7 }, () => server.publish(small, "127.0.0.1"));
+  assert.throws(() => server.publish(small, "127.0.0.1"), /admit/);
+  t.mock.timers.tick(1);
+  transfer.response.resume();
+  assert.equal((await transfer.done).complete, false);
+  for (const clip of others) clip.revoke();
+  // No retained expired clip may consume a slot after deadline cleanup.
+  for (let i = 0; i < 8; i++) server.publish(pcmToWav(Buffer.alloc(160)), "127.0.0.1");
+  assert.throws(() => server.publish(pcmToWav(Buffer.alloc(160)), "127.0.0.1"), /admit/);
+});
+
+
+test("expiry waits for the last reader and releases idle clips", async (t) => {
+  const server = await startPlaybackServer({ host: "127.0.0.1", port: 0, ttlMs: 200 });
+  t.after(() => server.close());
+  const small = pcmToWav(Buffer.alloc(160));
+  const target = server.publish(largeClip(), "127.0.0.1");
+  const readers = await Promise.all([pausedDownload(target.url), pausedDownload(target.url)]);
+  t.after(() => readers.forEach(({ response }) => response.destroy()));
+  for (let i = 0; i < 7; i++) server.publish(small, "127.0.0.1");
+  assert.throws(() => server.publish(small, "127.0.0.1"), /admit/);
+  await delay(350);
+  // Seven idle clips expired, but the two readers retain one shared slot.
+  const others = Array.from({ length: 7 }, () => server.publish(small, "127.0.0.1"));
+  readers[0].response.destroy();
+  await readers[0].done;
+  await delay(30);
+  assert.throws(() => server.publish(small, "127.0.0.1"), /admit/);
+  readers[1].response.resume();
+  assert.equal((await readers[1].done).complete, true);
+  server.publish(small, "127.0.0.1").revoke();
+  for (const clip of others) clip.revoke();
+});
+
+test("a stalled expired transfer still hits the socket idle timeout", async (t) => {
+  const server = await startPlaybackServer({ host: "127.0.0.1", port: 0, ttlMs: 200 });
+  t.after(() => server.close());
+  const target = server.publish(largeClip(), "127.0.0.1");
+  const transfer = await pausedDownload(target.url);
+  t.after(() => transfer.response.destroy());
+  await delay(350);
+  // Node may defer a socket timeout check while its write queue progresses.
+  // Observe capacity recovery before resuming, with a bound below the hard limit.
+  const small = pcmToWav(Buffer.alloc(160));
+  const until = Date.now() + 22_000;
+  let released = false;
+  while (Date.now() < until && !released) {
+    const probes = [];
+    try {
+      for (let i = 0; i < 8; i++) probes.push(server.publish(small, "127.0.0.1"));
+      released = true;
+    } catch (error) {
+      assert.match(error.message, /Cannot admit/);
+    } finally {
+      for (const clip of probes) clip.revoke();
+    }
+    if (!released) await delay(100);
+  }
+  assert.equal(released, true, "idle socket did not release its clip within 22 seconds");
+  transfer.response.resume();
+  assert.equal((await transfer.done).complete, false);
+});
