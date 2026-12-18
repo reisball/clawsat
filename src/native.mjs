@@ -7,7 +7,7 @@ import { connectionReason } from "./connection-reason.mjs";
 const STABLE_SESSION_MS = 30_000;
 
 export async function runNativeDevice({
-  device, psk, signal, runTurn, playback, encode, externalAudio, report,
+  device, psk, signal, runTurn, playback, output, report,
   makeClient = (options) => new EspHomeClient(options),
   now = () => performance.now(),
   wait = (ms, signal) => delay(ms, undefined, { signal }),
@@ -53,7 +53,7 @@ export async function runNativeDevice({
         });
       } else {
         detach = attachSatellite({
-          client, events: VoiceAssistantEvent, peer: device.host, runTurn, playback, encode, externalAudio,
+          client, events: VoiceAssistantEvent, peer: device.host, runTurn, playback, output,
           followUp: device.followUp, captureMs: device.captureMs, endSilenceMs: device.endSilenceMs,
           minSpeechMs: device.minSpeechMs, rmsThreshold: device.rmsThreshold, report,
         });

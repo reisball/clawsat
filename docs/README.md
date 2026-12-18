@@ -14,6 +14,7 @@ Start with [one Voice PE and one agent](setup.md). If you already have a working
 - [Voice and recording](voice-and-recording.md) — Adjust room context, sensitivity, timing and hands-free follow-ups.
 - [Voice PE speaker](diagnostics.md#playback-on-the-voice-pe-speaker) — Check the direct LAN path, playback URLs and download limits.
 - [HTTP audio](http-audio.md) — Send a reply to an external receiver and interpret its job status.
+- [Yamaha MusicCast](musiccast.md) — Play replies on an idle LAN speaker and restore its settings after each turn.
 
 ## Operations and development
 

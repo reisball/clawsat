@@ -73,6 +73,14 @@ Interactive CLI tests simulate Linux with mocked storage on either host. Real fi
 
 Offline tests use synthetic audio, local HTTP and SDK doubles. Keep live dispatch, firmware compatibility and audibility separate. For authorized hardware tests, record versions, output mode, whether the first reply and follow-up were heard, failure behavior and reconnect results. [Use the validation checklist](docs/diagnostics.md#automated-tests-and-hardware-checks). Never reset, re-pair, deploy to or modify someone else's device without agreement.
 
+### Add an output provider
+
+1. Implement a settings validator and a synchronous factory. The factory resolves credentials once at startup and returns an object with `async play(speech, signal, playback)`. Use [the shared contract](src/output-contract.mjs) for credential errors and delivery results.
+2. Register its ID, device settings key, `needsPlayback` flag, validator and factory in [the provider registry](src/outputs.mjs). Enable the listener only for providers that publish clips. Leave the Assist event sequence and agent routing unchanged.
+3. Extend the [channel schema](openclaw.plugin.json) with the ID, settings and conditional requirements. Require playback settings for providers that need the listener. Reject settings for inactive providers.
+4. Bound conversion and delivery, propagate cancellation, and release resources on every exit. Return `outputResult("completed")`, `outputResult("failed", code)` or `outputResult("outcome_unknown", code)` with a fixed, non-sensitive code. Never retry an uncertain delivery or fall back to another speaker.
+5. Test invalid and mixed configurations, delivery, cancellation, timeout, cleanup and logging with offline fixtures. Add a configuration example and document which devices you tested.
+
 ### Documentation checks
 
 - Add each guide to [the index](docs/README.md) and the `files` list in [package.json](package.json). Preserve existing heading links and CLI recovery bookmarks.

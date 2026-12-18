@@ -2,7 +2,7 @@
 
 [Documentation](README.md) · [Configuration reference](configuration.md#device-settings)
 
-Use an external receiver when the answer should play on another speaker. The Voice PE still captures the question and the same OpenClaw agent handles it. The receiver chooses the playback target.
+Use an HTTP receiver when another service controls the speaker. For direct Yamaha playback see [MusicCast](musiccast.md). The Voice PE still captures the question and the same OpenClaw agent handles it. The receiver chooses the playback target.
 
 | Behavior | Voice PE speaker | External receiver |
 | --- | --- | --- |
@@ -14,7 +14,7 @@ Use an external receiver when the answer should play on another speaker. The Voi
 
 ## ClawSat configuration
 
-Merge these fields into one existing device. In the development build, you can omit `playbackHost` and `playbackPort` when **every** device uses HTTP. No local listener opens, even if valid settings remain from a previous setup. Release v0.1.1 still needs both settings and a free port.
+Merge these fields into one existing device. Remove any `musiccast` block from that device. In the development build, you can omit `playbackHost` and `playbackPort` when **every** device uses HTTP. No local listener opens, even if valid settings remain from a previous setup. Release v0.1.1 still needs both settings and a free port.
 
 To switch one device back to the Voice PE speaker, remove `externalAudio`, set `output` to `voice_pe` and supply both playback settings on the channel.
 

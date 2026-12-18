@@ -6,7 +6,8 @@ import { VoiceAssistantEvent } from "esphome-client";
 import { attachSatellite } from "../src/satellite.mjs";
 import { runNativeDevice } from "../src/native.mjs";
 import { runOpenClawVoiceTurn } from "../src/openclaw-turn.mjs";
-import { encodeAnnouncement, startPlaybackServer } from "../src/playback.mjs";
+import { satelliteOutput } from "../src/output-contract.mjs";
+import { startPlaybackServer } from "../src/playback.mjs";
 import { pcmToWav } from "../src/pcm.mjs";
 import { timestampGapM4a } from "../test-support/audio-fixtures.mjs";
 
@@ -67,7 +68,7 @@ test("synthetic Native API wake and follow-up speak through HTTP in the same SDK
   const job = runNativeDevice({
     device: { host: "127.0.0.1", followUp: true }, psk: Buffer.alloc(32).toString("base64"), signal: stop.signal,
     makeClient(options) { assert.equal(options.reconnect, false); return device; },
-    playback, encode: encodeAnnouncement,
+    playback,
     report(name, { outcome }) { if (name === "turn.ended" || name === "device.connected") resolveEvent([name, outcome]); },
     runTurn({ pcm, signal, onTranscript }) {
       return runOpenClawVoiceTurn({
@@ -113,7 +114,7 @@ test("disconnect aborts a pending turn; late provider output cannot trigger play
   const detach = attachSatellite({
     client: device, events: VoiceAssistantEvent,
     runTurn(params) { signal = params.signal; return new Promise((done) => { resolve = done; }); },
-    encode() { assert.fail("should not encode stale speech"); },
+    output: satelliteOutput(() => assert.fail("should not encode stale speech")),
   });
   device.start();
   device.capture();
@@ -213,11 +214,11 @@ test("SDK end closes short input immediately and dispatches the next utterance w
   assert.equal(count("RUN_END"), 2);
 });
 
-test("HTTP output ends Assist once without a local clip or fallback", async (t) => {
-  for (const mode of ["completed", "failed", "outcome_unknown"]) {
-    await t.test(mode, async () => {
+test("external output ends Assist once without a local clip or fallback", async (t) => {
+  for (const id of ["http", "musiccast"]) for (const mode of ["completed", "failed", "outcome_unknown"]) {
+    await t.test(id + " " + mode, async () => {
+      const events = [];
       const device = new Device();
-      let encoded = 0;
       let published = 0;
       let externalCalls = 0;
       let finish;
@@ -230,7 +231,7 @@ test("HTTP output ends Assist once without a local clip or fallback", async (t) 
           onTranscript("capture");
           return { kind: "audio", replyText: "reply" };
         },
-        externalAudio: {
+        output: { id,
           async play(_result, signal) {
             externalCalls++;
             await ready;
@@ -238,9 +239,11 @@ test("HTTP output ends Assist once without a local clip or fallback", async (t) 
             return { state: mode, success: mode === "completed" };
           },
         },
-        encode() { encoded++; return Buffer.alloc(1); },
         playback: { publish() { published++; return { url: "http://synthetic.test/a.wav", revoke() {} }; } },
-        report(event, details) { if (event === "turn.ended") finish(details.outcome); },
+        report(event, details) {
+          if (event.startsWith("output.")) events.push([event, details.outcome]);
+          if (event === "turn.ended") finish(details.outcome);
+        },
       });
       try {
         device.start();
@@ -251,7 +254,7 @@ test("HTTP output ends Assist once without a local clip or fallback", async (t) 
         assert.deepEqual(device.frames.slice(-2).map(([event]) => event), ["STT_END", "INTENT_START"]);
         release();
         assert.equal(await ended, mode === "completed" ? "external-completed" : "failed");
-        assert.equal(encoded, 0);
+        assert.deepEqual(events, [["output." + id, mode]]);
         assert.equal(published, 0);
         assert.equal(device.frames.filter(([event]) => event === "RUN_END").length, 1);
         assert.equal(device.frames.filter(([event]) => event === "TTS_END").length, published);
@@ -274,8 +277,7 @@ test("native shutdown aborts and drains external cleanup without late local fall
     device: { host: "127.0.0.1" }, psk: Buffer.alloc(32).toString("base64"),
     signal: stop.signal, makeClient: () => device, report() {},
     async runTurn() { return { kind: "audio" }; },
-    encode() { assert.fail("must not play fallback after shutdown"); },
-    externalAudio: {
+    output: { id: "http",
       async play(_speech, signal) {
         await new Promise((resolve) => {
           release = resolve;
@@ -343,13 +345,16 @@ function pendingStage(stage) {
     get signal() { return signal; },
     get filePath() { return filePath; },
     runTurn(input) { signal = input.signal; return runOpenClawVoiceTurn({ ...params, ...input }); },
-    encode(input) { assert.equal(input.signal, signal); return pause("encoding", Buffer.from("encoded")); },
-    ...(stage === "http" ? { externalAudio: {
+    output: stage === "http" ? {
+      id: "http",
       play(_speech, receivedSignal) {
         assert.equal(receivedSignal, signal);
         return pause("http", { state: "completed", success: true });
       },
-    } } : {}),
+    } : satelliteOutput(input => {
+      assert.equal(input.signal, signal);
+      return pause("encoding", Buffer.from("encoded"));
+    }),
     playback: { publish() { assert.fail("cancelled turn must never publish"); } },
   };
 }
@@ -413,7 +418,7 @@ test("drain includes multiple cancelled turns, including work no longer current"
   const pending = [];
   const detach = attachSatellite({ client, events: VoiceAssistantEvent,
     runTurn({ signal }) { const task = Promise.withResolvers(); pending.push({ ...task, signal }); return task.promise; },
-    encode() { assert.fail("stale encoding"); },
+    output: satelliteOutput(() => assert.fail("stale encoding")),
   });
   for (let n = 0; n < 2; n++) {
     client.start(); client.capture();
@@ -437,7 +442,7 @@ test("reentrant detach in runTurn still owns that processing task", async () => 
   let drained = false;
   const detach = attachSatellite({ client, events: VoiceAssistantEvent,
     runTurn() { drain = detach().then(() => { drained = true; }); return pending.promise; },
-    encode() { assert.fail("stale encoding"); },
+    output: satelliteOutput(() => assert.fail("stale encoding")),
   });
   client.start(); client.capture();
   await setImmediate();
@@ -463,7 +468,7 @@ test("native disconnect cannot reconnect before old provider settlement", async 
       if (event === "device.connected") (connections === 1 ? connected : reconnected).resolve();
     },
     runTurn({ signal }) { turnSignal = signal; return pending.promise; },
-    encode() { assert.fail("stale encoding"); },
+    output: satelliteOutput(() => assert.fail("stale encoding")),
   });
   await connected.promise;
   first.start(); first.capture(); first.disconnect();
@@ -509,7 +514,7 @@ test("abort listener reentering detach receives the same pending drain", async (
       signal.addEventListener("abort", () => { reentrantDrain = detach(); }, { once: true });
       return pending.promise;
     },
-    encode() { assert.fail("stale encoding"); },
+    output: satelliteOutput(() => assert.fail("stale encoding")),
   });
   client.start(); client.capture();
   const drain = detach();
@@ -536,7 +541,7 @@ test("throwing turn.ended diagnostics cannot bypass native disconnect/shutdown d
     psk: Buffer.alloc(32).toString("base64"), signal: stop.signal,
     makeClient: () => client,
     runTurn(input) { signal = input.signal; return pending.promise; },
-    encode() { assert.fail("stale encoding"); },
+    output: satelliteOutput(() => assert.fail("stale encoding")),
     report(event) {
       if (event === "device.connected") connected.resolve();
       if (event === "turn.ended") { ended++; throw new Error("diagnostic fixture failure"); }
@@ -575,7 +580,6 @@ for (const timestampGap of [false, true]) {
         return { kind: "audio", audio: timestampGap ? timestampGapM4a() : Buffer.concat([head, Buffer.alloc(pcmBytes)]),
           fileExtension: timestampGap ? ".m4a" : ".wav", replyText: "oversized reply" };
       },
-      encode: encodeAnnouncement,
       playback: { publish() { published++; return { url: "http://synthetic.test/a.wav", revoke() {} }; } },
       report(event, details) { if (event === "turn.ended") finish(details.outcome); },
     });

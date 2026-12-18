@@ -156,7 +156,7 @@ test("offline account startup via the public SDK entry", { skip: !sdkAvailable &
     process.env.CLAWSAT_TEST_TOKEN = "fixture-token";
     await start([{ ...envDevice("good", "192.0.2.4"), output: "http",
       externalAudio: { url: "https://receiver.invalid/play", tokenEnv: "CLAWSAT_TEST_TOKEN" } }], ["good"]);
-    assert.equal(typeof io.started[0].externalAudio.play, "function");
+    assert.equal(typeof io.started[0].output.play, "function");
   });
   const http = { ...envDevice("remote", "192.0.2.9"), output: "http",
     externalAudio: { url: "https://receiver.invalid/play" } };
@@ -166,6 +166,16 @@ test("offline account startup via the public SDK entry", { skip: !sdkAvailable &
     for (const invalid of [{ playbackHost: "0.0.0.0" }, { playbackPort: 0 }]) {
       assert.equal(plugin.config.isConfigured({ devices: [http], ...invalid }), false);
     }
+  });
+  await t.test("MusicCast requires the shared listener, including without a local speaker", async () => {
+    const speaker = { ...envDevice("speaker", "192.0.2.6"), output: "musiccast",
+      musiccast: { host: "192.168.1.50", volume: 30 } };
+    assert.equal(plugin.config.isConfigured({ devices: [speaker] }), false);
+    await start([speaker], ["speaker"]);
+    assert.ok(io.started[0].playback);
+    await start([speaker, environmentSibling, http], ["speaker", "good", "remote"]);
+    assert.deepEqual(io.started.map(({ output }) => output.id), ["musiccast", "voice_pe", "http"]);
+    assert.equal(io.started[0].playback, io.started[1].playback);
   });
   await t.test("mixed accounts require valid settings and share a single local listener", async () => {
     const devices = [http, environmentSibling, { ...envDevice("two", "192.0.2.7"), output: "voice_pe" }];

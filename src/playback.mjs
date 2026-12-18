@@ -19,30 +19,34 @@ const demuxers = new Map([
 ]);
 
 export async function encodeAnnouncement(input) {
-  return wrapWav(await encodeSpeech(input, false));
+  return wrapWav(await encodeSpeech(input, { sampleRate: localSampleRate, maxBytes: localPcmBytes }));
 }
 
 export async function encodeExternalWav(input) {
-  return pcmToWav(await encodeSpeech(input, true));
+  return pcmToWav(await encodeSpeech(input, { sampleRate: 16_000, maxBytes: maxPcmBytes, strict: true }));
 }
 
-async function encodeSpeech({ audio, fileExtension, signal }, external) {
+export async function encodeMusicCastWav(input) {
+  const channels = 2;
+  const maxBytes = 30 * localSampleRate * channels * 2;
+  return wrapWav(await encodeSpeech(input, { sampleRate: localSampleRate, channels, maxBytes, strict: true }), channels);
+}
+
+async function encodeSpeech({ audio, fileExtension, signal }, { sampleRate, maxBytes, channels = 1, strict = false }) {
   signal?.throwIfAborted();
   const format = demuxers.get(fileExtension?.toLowerCase());
   if (!format || !Buffer.isBuffer(audio) || !audio.length || audio.length > maxInputBytes) {
     throw new TypeError("Unsupported announcement input");
   }
-  const sampleRate = external ? 16_000 : localSampleRate;
-  const maxBytes = external ? maxPcmBytes : localPcmBytes;
   return await new Promise((resolve, reject) => {
     const proc = spawn("ffmpeg", [
       "-hide_banner", "-loglevel", "error", "-nostdin", "-protocol_whitelist", "pipe",
-      ...(external ? ["-xerror"] : []),
+      ...(strict ? ["-xerror"] : []),
       "-f", format, "-i", "pipe:0", "-map", "0:a:0",
-      // Timestamp gaps must not hide excess audio. Decode one extra mono
+      // Timestamp gaps must not hide excess audio. Decode one extra
       // PCM16 sample so the byte limit below rejects the entire reply.
-      "-af", `aresample=${sampleRate},atrim=end_sample=${maxBytes / 2 + 1}`,
-      "-ac", "1", "-ar", String(sampleRate), "-c:a", "pcm_s16le", "-f", "s16le", "pipe:1",
+      "-af", `aresample=${sampleRate},atrim=end_sample=${maxBytes / (2 * channels) + 1}`,
+      "-ac", String(channels), "-ar", String(sampleRate), "-c:a", "pcm_s16le", "-f", "s16le", "pipe:1",
     ], { stdio: ["pipe", "pipe", "ignore"], env: { PATH: process.env.PATH } });
     const chunks = [];
     let bytes = 0;
@@ -60,7 +64,7 @@ async function encodeSpeech({ audio, fileExtension, signal }, external) {
       if (failure) return;
       bytes += chunk.length;
       if (bytes > maxBytes) {
-        stop(new RangeError(external ? "Announcement exceeds audio limit"
+        stop(new RangeError(strict ? "Announcement exceeds audio limit"
           : "Announcement exceeds audio limit (90 seconds for local playback)"));
       } else chunks.push(chunk);
     });
@@ -104,7 +108,7 @@ function rangeFor(value, length) {
 }
 
 // Bind to an explicit LAN IP, not all interfaces. Serve only in-memory
-// per-turn capabilities, and only to the authenticated Native API peer IP.
+// per-turn capabilities, and only to the selected playback device IP.
 export async function startPlaybackServer({ host, port, ttlMs = 45_000 }) {
   const family = isIP(host);
   if (!family || host === "0.0.0.0" || host.includes("%")
@@ -148,6 +152,7 @@ export async function startPlaybackServer({ host, port, ttlMs = 45_000 }) {
       "Accept-Ranges": "bytes", "X-Content-Type-Options": "nosniff",
     });
     if (partial) headers["Content-Range"] = "bytes " + from + "-" + end + "/" + clip.audio.length;
+    if (req.method === "GET") res.once("finish", clip.onFetch);
     clip.inFlight.add(res);
     // An idle timeout alone can be kept alive indefinitely by a trickle reader.
     const deadline = setTimeout(() => res.destroy(), maxTransferMs).unref();
@@ -177,11 +182,13 @@ export async function startPlaybackServer({ host, port, ttlMs = 45_000 }) {
         throw new Error("Cannot admit announcement");
       }
       const path = "/speech/" + randomBytes(24).toString("base64url") + ".wav";
+      let fetched = false;
       clips.set(path, {
+        onFetch() { fetched = true; },
         audio: Buffer.from(audio), peer, expiry: Date.now() + ttlMs, expired: false, inFlight: new Set(),
         timer: setTimeout(() => expire(path), ttlMs).unref(),
       });
-      return { url: base + path, revoke: () => remove(path) };
+      return { url: base + path, get fetched() { return fetched; }, revoke: () => remove(path) };
     },
     async close() {
       if (!active) return;
@@ -195,13 +202,13 @@ export async function startPlaybackServer({ host, port, ttlMs = 45_000 }) {
   };
 }
 
-function wrapWav(pcm) {
+function wrapWav(pcm, channels = 1) {
   const h = Buffer.alloc(wavHeaderBytes);
   h.write("RIFF"); h.writeUInt32LE(36 + pcm.length, 4);
   h.write("WAVEfmt ", 8); h.writeUInt32LE(16, 16);
-  h.writeUInt16LE(1, 20); h.writeUInt16LE(1, 22);
-  h.writeUInt32LE(localSampleRate, 24); h.writeUInt32LE(localSampleRate * 2, 28);
-  h.writeUInt16LE(2, 32); h.writeUInt16LE(16, 34);
+  h.writeUInt16LE(1, 20); h.writeUInt16LE(channels, 22);
+  h.writeUInt32LE(localSampleRate, 24); h.writeUInt32LE(localSampleRate * channels * 2, 28);
+  h.writeUInt16LE(channels * 2, 32); h.writeUInt16LE(16, 34);
   h.write("data", 36); h.writeUInt32LE(pcm.length, 40);
   return Buffer.concat([h, pcm]);
 }

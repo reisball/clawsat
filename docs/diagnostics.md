@@ -8,7 +8,7 @@ Start with the last observable event for the affected device. A successful conne
 
 | Last observation | What to check next |
 | --- | --- |
-| The account never starts | Run `openclaw config validate`. Check plugin and channel enablement, distinct device routes, usable credentials and, for local speakers, a free playback port. |
+| The account never starts | Run `openclaw config validate`. Check plugin and channel enablement, distinct device routes, usable credentials and, for Voice PE or MusicCast, a free playback port. |
 | One device is missing | Look for [credential warnings](#unavailable-device-credentials). Check the Gateway service environment and selected profile. |
 | `device.connect_failed` or `device.refused` | Match the [connection reason](#safe-connection-failure-reasons) to the device address, hostname, Noise key or API capabilities. |
 | `device.connected` without `turn.started` | Check [Assist ownership](#connection-is-not-assist-ownership), the wake word and microphone. |
@@ -16,9 +16,10 @@ Start with the last observable event for the affected device. A successful conne
 | `turn.ended` with `empty-reply` | Check the selected agent and whether it returned final text suitable for speech. |
 | `turn.ended` with `failed` | Check STT, agent dispatch, TTS, FFmpeg and [duration limits](voice-and-recording.md#local-reply-duration). The event alone cannot identify the failing stage. |
 | `sent` without sound | Check [direct LAN access](#playback-on-the-voice-pe-speaker), volume and whether a new wake revoked the previous clip. |
-| `output.http` or `external-completed` | Check the [receiver status](http-audio.md#when-playback-is-uncertain) and its selected speaker. A remote job may still be playing. |
+| `output.http` | Check the [receiver status](http-audio.md#when-playback-is-uncertain) and its selected speaker. A remote job may still be playing. |
+| `output.musiccast` | Check [speaker status and error codes](musiccast.md#diagnostics). Verify that the speaker can reach the playback port. |
 
-For `cancelled` or `disconnected`, check the device's stop request or connection history and the [cleanup rules](turn-lifecycle.md#disconnect-and-shutdown).
+Both external providers report `external-completed` on success. For `cancelled` or `disconnected`, check the device's stop request or connection history and the [cleanup rules](turn-lifecycle.md#disconnect-and-shutdown).
 
 ## Gateway logs
 
@@ -108,6 +109,6 @@ The server ignores unknown units as described in [RFC 9110 section 14.2](https:/
 
 Run `npm ci` and `npm test` from a checkout. Tests use synthetic audio, SDK doubles, FFmpeg and loopback HTTP. See [Contributing](https://github.com/reisball/clawsat/blob/main/CONTRIBUTING.md) for the optional SDK checks and platform limitations.
 
-For a separate hardware check on an authorized device, record the Gateway, firmware and output versions. Confirm a short reply, one enabled local follow-up and a local reply of at least 60 seconds are audible. Check return to idle after failure and verify reconnect does not replay audio. For HTTP, check receiver completion and listen at the selected speaker. Record anything you could not verify.
+For a separate hardware check on an authorized device, record the Gateway, firmware and output versions. Confirm a short reply, one enabled local follow-up and a local reply of at least 60 seconds are audible. Check return to idle after failure and verify reconnect does not replay audio. For HTTP, check receiver completion and listen at the selected speaker. For MusicCast, confirm the intended room, the temporary level and restoration of volume, input and standby. Record anything you could not verify.
 
 [Configuration](configuration.md) · [Setup recovery](voice-pe-setup.md#if-interrupted-or-unverified) · [Turn lifecycle](turn-lifecycle.md)

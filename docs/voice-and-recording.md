@@ -50,7 +50,7 @@ Five seconds of initial silence with no voiced samples can end capture early. A 
 
 ## Follow-up questions
 
-On `voice_pe` output, set `followUp` to `true` to allow one hands-free follow-up after the first spoken reply. The device must return the matching conversation ID. The follow-up stays in the same agent session. After that, say the wake word again. The default is off. External HTTP output always ends the conversation without requesting a follow-up.
+On `voice_pe` output, set `followUp` to `true` to allow one hands-free follow-up after the first spoken reply. The device must return the matching conversation ID. The follow-up stays in the same agent session. After that, say the wake word again. The default is off. HTTP or [MusicCast](musiccast.md) output always ends the conversation without requesting a follow-up.
 
 ## Local reply duration
 
@@ -60,4 +60,4 @@ On the development build, **exactly 90 seconds** of decoded 48 kHz mono PCM16 au
 
 FFmpeg accepts at most 8 MiB of synthesized input and runs for up to 15 seconds. The converter reads a pipe using an allowlisted demuxer. It checks up to 4,320,001 resampled samples, independent of timestamp gaps. The extra sample triggers rejection. At most 8,640,000 bytes of local PCM are retained. Cancellation terminates conversion.
 
-[Local speaker delivery](diagnostics.md#playback-on-the-voice-pe-speaker) · [External 30-second limit](http-audio.md#http-audio-profile)
+[Local speaker delivery](diagnostics.md#playback-on-the-voice-pe-speaker) · [HTTP 30-second limit](http-audio.md#http-audio-profile) · [MusicCast 30-second limit](musiccast.md)

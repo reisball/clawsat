@@ -4,14 +4,15 @@ import { resolveAgentRoute } from "openclaw/plugin-sdk/routing";
 import { synthesizeSpeech } from "openclaw/plugin-sdk/tts-runtime";
 import { runOpenClawVoiceTurn, channel } from "./src/openclaw-turn.mjs";
 import { runNativeDevice } from "./src/native.mjs";
-import { encodeAnnouncement, startPlaybackServer } from "./src/playback.mjs";
+import { startPlaybackServer } from "./src/playback.mjs";
 
 import { EnvironmentKeyError, ManagedKeyError, resolveDevicePsk } from "./src/managed-key.mjs";
 import { DEVICE_ID, KEY_MAC } from "./src/onboarding.mjs";
 import { registerSetupAgent } from "./src/setup-agent.mjs";
 import { registerSetupCli } from "./src/setup-cli.mjs";
 
-import { HttpAudioCredentialError, resolveHttpAudio, validOutputConfig } from "./src/http-audio.mjs";
+import { OutputCredentialError } from "./src/output-contract.mjs";
+import { needsPlayback, resolveOutput, validOutputConfig } from "./src/outputs.mjs";
 
 const accountId = "default";
 let runtime;
@@ -23,11 +24,11 @@ const meta = {
 function configured(account) {
   const { devices, playbackHost, playbackPort } = account;
   if (!Array.isArray(devices) || !devices.length || devices.length > 4) return false;
-  const needsPlayback = devices.some(d => d?.output !== "http");
-  if (needsPlayback || playbackHost !== undefined) {
+  const listenerRequired = devices.some(needsPlayback);
+  if (listenerRequired || playbackHost !== undefined) {
     if (!isIPv4(playbackHost) || playbackHost === "0.0.0.0") return false;
   }
-  if (needsPlayback || playbackPort !== undefined) {
+  if (listenerRequired || playbackPort !== undefined) {
     if (!Number.isInteger(playbackPort) || playbackPort < 1 || playbackPort > 65535) return false;
   }
   return new Set(devices.map((d) => d?.host)).size === devices.length
@@ -64,15 +65,15 @@ const plugin = {
           !route.sessionKey.endsWith(":" + channel + ":" + accountId + ":direct:" + device.id)) {
           throw new Error("ClawSat requires a distinct route per configured device");
         }
-        let psk, externalAudio;
+        let psk, output;
         try {
           psk = await resolveDevicePsk(device);
-          externalAudio = device.output === "http" ? resolveHttpAudio(device.externalAudio) : undefined;
+          output = resolveOutput(device);
         }
         catch (error) {
           // Never turn unknown programming/runtime errors into skipped devices.
           if (!(error instanceof ManagedKeyError || error instanceof EnvironmentKeyError
-            || error instanceof HttpAudioCredentialError)) throw error;
+            || error instanceof OutputCredentialError)) throw error;
           const managed = error instanceof ManagedKeyError;
           ctx.log?.warn?.(JSON.stringify({
             timestamp: new Date().toISOString(), level: "warn", service: channel, event: managed ? "device.key_unavailable" : "device.credential_unavailable",
@@ -81,7 +82,7 @@ const plugin = {
           }));
           return null;
         }
-        return { device: { ...ctx.account.defaults, ...device }, route, psk, externalAudio };
+        return { device: { ...ctx.account.defaults, ...device }, route, psk, output };
       }));
       const usableRoutes = deviceRoutes.filter(Boolean);
       if (!usableRoutes.length) throw new Error("No usable ClawSat device credentials");
@@ -89,12 +90,12 @@ const plugin = {
       const signal = AbortSignal.any([ctx.abortSignal, shutdown.signal]);
       signal.throwIfAborted();
       // A configured local speaker may have been skipped during credential loading.
-      const playback = usableRoutes.some(({ externalAudio }) => !externalAudio)
+      const playback = usableRoutes.some(({ device }) => needsPlayback(device))
         ? await startPlaybackServer({ host: ctx.account.playbackHost, port: ctx.account.playbackPort })
         : undefined;
       const pluginRuntime = runtime;
-      const jobs = usableRoutes.map(({ device, route, psk, externalAudio }) => runNativeDevice({
-        device, psk, signal, playback, externalAudio, encode: encodeAnnouncement,
+      const jobs = usableRoutes.map(({ device, route, psk, output }) => runNativeDevice({
+        device, psk, signal, playback, output,
         report(event, details) {
           const level = /failed|refused/.test(event) || ["failed", "outcome_unknown"].includes(details.outcome) ? "warn" : "info";
           ctx.log?.[level]?.(JSON.stringify({
