@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { spawnSync } from "node:child_process";
 import { pcmToWav } from "../src/pcm.mjs";
+import { timestampGapM4a } from "../test-support/audio-fixtures.mjs";
 import { encodeAnnouncement, startPlaybackServer } from "../src/playback.mjs";
 
 test("converts synthetic WAV to stock-compatible PCM16 WAV", async () => {
@@ -244,4 +246,46 @@ test("a stalled expired transfer still hits the socket idle timeout", async (t) 
   assert.equal(released, true, "idle socket did not release its clip within 22 seconds");
   transfer.response.resume();
   assert.equal((await transfer.done).complete, false);
+});
+
+// Generate exact sample counts through real FFmpeg, with no files or providers.
+function syntheticWav(samples) {
+  const result = spawnSync("ffmpeg", [
+    "-hide_banner", "-loglevel", "error", "-f", "lavfi",
+    "-i", "sine=frequency=440:sample_rate=16000",
+    "-af", `atrim=end_sample=${samples}`, "-c:a", "pcm_s16le", "-f", "wav", "pipe:1",
+  ], { maxBuffer: 8 * 1024 * 1024, timeout: 15_000 });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr.toString());
+  return result.stdout;
+}
+
+for (const offset of [-1, 0, 1, 16_000]) {
+  test(`local audio duration boundary: 90 seconds ${offset >= 0 ? "+" : "-"} ${Math.abs(offset)} samples`, async () => {
+    const samples = 90 * 16_000 + offset;
+    const pending = encodeAnnouncement({ audio: syntheticWav(samples), fileExtension: ".wav" });
+    if (offset > 0) {
+      await assert.rejects(pending, { name: "RangeError", message: /exceeds audio limit \(90 seconds for local playback\)/ });
+    } else {
+      const wav = await pending;
+      assert.equal(wav.readUInt32LE(40), samples * 3 * 2);
+      assert.equal(wav.length, 44 + samples * 3 * 2);
+    }
+  });
+}
+
+
+test("local timestamp gap cannot silently clip over-limit decoded audio", async () => {
+  const audio = timestampGapM4a();
+  const decoded = spawnSync("ffmpeg", [
+    "-hide_banner", "-loglevel", "error", "-nostdin", "-protocol_whitelist", "pipe",
+    "-f", "mov", "-i", "pipe:0", "-map", "0:a:0", "-ac", "1",
+    "-ar", "48000", "-c:a", "pcm_s16le", "-f", "s16le", "pipe:1",
+  ], { input: audio, maxBuffer: 16 * 1024 * 1024, timeout: 15_000 });
+  assert.ifError(decoded.error);
+  assert.equal(decoded.status, 0, decoded.stderr.toString());
+  assert.ok(decoded.stdout.length > 90 * 96000, "fixture must decode past 90 seconds");
+  await assert.rejects(encodeAnnouncement({ audio, fileExtension: ".m4a" }), {
+    name: "RangeError", message: /exceeds audio limit \(90 seconds for local playback\)/,
+  });
 });

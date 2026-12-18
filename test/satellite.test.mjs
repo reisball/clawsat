@@ -8,6 +8,7 @@ import { runNativeDevice } from "../src/native.mjs";
 import { runOpenClawVoiceTurn } from "../src/openclaw-turn.mjs";
 import { encodeAnnouncement, startPlaybackServer } from "../src/playback.mjs";
 import { pcmToWav } from "../src/pcm.mjs";
+import { timestampGapM4a } from "../test-support/audio-fixtures.mjs";
 
 class Device extends EventEmitter {
   isEncrypted = true;
@@ -527,3 +528,34 @@ test("throwing turn.ended diagnostics cannot bypass native disconnect/shutdown d
   assert.equal(signal.aborted, true);
   assert.equal(client.frames.some(([event]) => event === "TTS_END"), false);
 });
+
+for (const timestampGap of [false, true]) {
+  test(`over-limit local speech fails without publication (${timestampGap ? "M4A timestamp gap" : "PCM WAV"})`, async (t) => {
+    const device = new Device();
+    let finish;
+    const ended = new Promise((resolve) => { finish = resolve; });
+    let published = 0;
+    // Valid 16 kHz PCM fixture; actual FFmpeg runs in encodeAnnouncement.
+    const pcmBytes = 91 * 32_000;
+    const head = pcmToWav(Buffer.alloc(2)).subarray(0, 44);
+    head.writeUInt32LE(pcmBytes + 36, 4);
+    head.writeUInt32LE(pcmBytes, 40);
+    const detach = attachSatellite({
+      client: device, events: VoiceAssistantEvent, followUp: true,
+      async runTurn() {
+        return { kind: "audio", audio: timestampGap ? timestampGapM4a() : Buffer.concat([head, Buffer.alloc(pcmBytes)]),
+          fileExtension: timestampGap ? ".m4a" : ".wav", replyText: "oversized reply" };
+      },
+      encode: encodeAnnouncement,
+      playback: { publish() { published++; return { url: "http://synthetic.test/a.wav", revoke() {} }; } },
+      report(event, details) { if (event === "turn.ended") finish(details.outcome); },
+    });
+    t.after(() => detach());
+    device.start();
+    device.capture();
+    assert.equal(await ended, "failed");
+    assert.equal(published, 0);
+    assert.equal(device.frames.some(([event]) => event === "TTS_END" || event === "TTS_START"), false);
+    assert.deepEqual(device.frames.slice(-2).map(([event]) => event), ["ERROR", "RUN_END"]);
+  });
+}

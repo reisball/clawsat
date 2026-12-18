@@ -21,3 +21,21 @@ Write numbers and abbreviations so they are easy to understand aloud.”
 Set optional `location` on each device (e.g. `"Küche"`). The agent
 receives the configured room as voice-turn context, separate from the
 transcript. It does not bind a TV or grant device permissions.
+
+## Local reply duration
+
+Local Voice PE replies accept at most **90 seconds** of decoded audio (mono,
+48 kHz, signed PCM16). Exactly 90 seconds is accepted. Longer synthesized replies
+are rejected in full: the turn reports `failed` and the device receives an error,
+not a shortened reply or a successful `sent` result. No playback URL is published
+for that reply. Keep requested spoken replies concise to stay within this limit.
+
+Encoding remains bounded: input is limited to 8 MiB, retained decoded PCM to
+8,640,000 bytes, and FFmpeg execution to 15 seconds. FFmpeg reads only from the
+input pipe using an allowlisted demuxer and the `pipe` protocol. Local conversion
+is bounded to 4,320,001 resampled output samples (90 seconds plus one sample),
+not input timestamps, so timestamp gaps cannot hide excess decoded audio. The
+extra sample triggers rejection and process termination rather than being
+retained or played. Cancellation also terminates encoding. The separate external
+HTTP audio route retains its
+[30-second limit](http-audio.md).
