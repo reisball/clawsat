@@ -5,7 +5,10 @@ import { pathToFileURL } from "node:url";
 const artifact = process.env.CLAWSAT_SDK_ARTIFACT;
 const sdkVersion = JSON.parse(readFileSync(artifact + "/package.json", "utf8")).version;
 // Verified legacy contracts only; unknown/newer SDKs retain the strict assertions.
-const legacySdk = ["2026.11.10", "2026.12.6"].includes(sdkVersion);
+const legacyRenderer = ["2026.11.10", "2026.12.6"].includes(sdkVersion);
+// v2026.11.33 backports the newer renderer but retains completed/failed only:
+// https://github.com/openclaw/openclaw/blob/v2026.11.33/src/channels/turn/agent-run-terminal-outcome.ts
+const legacyOutcome = ["2026.11.10", "2026.11.33", "2026.12.6"].includes(sdkVersion);
 const sdkParent = pathToFileURL(artifact + "/package.json").href;
 registerHooks({ resolve(specifier, ctx, next) {
   if (specifier.startsWith("openclaw/plugin-sdk/"))
@@ -24,7 +27,7 @@ for (const outcome of ["failed", "aborted", "completed", undefined]) {
   // v2026.11.10 src/channels/turn/agent-run-terminal-outcome.ts and the
   // installed 2026.12.6 reader only recognize completed/failed. Tested
   // 2026.12.13/16 and newer SDKs must also recognize aborted.
-  const expected = legacySdk && outcome === "aborted" ? undefined : outcome;
+  const expected = legacyOutcome && outcome === "aborted" ? undefined : outcome;
   assert.equal(readAgentRunTerminalOutcome(dispatchResult), expected);
   const run = runOpenClawVoiceTurn({
     api: { config: {}, runtime: {
@@ -70,9 +73,9 @@ assert.equal(exceedsLimit(sanitize("🙂".repeat(513)), 512), true);
 // Assert that contract explicitly, including the 512-codepoint boundary.
 for (const point of [0x2028, 0x2029]) {
   const separator = String.fromCodePoint(point);
-  assert.equal(sanitize(separator), legacySdk ? "\n" : `\\u{${point.toString(16)}}`);
+  assert.equal(sanitize(separator), legacyRenderer ? "\n" : `\\u{${point.toString(16)}}`);
   assert.equal(exceedsLimit(sanitize(separator.repeat(64)), 512), false);
-  assert.equal(exceedsLimit(sanitize(separator.repeat(65)), 512), !legacySdk);
+  assert.equal(exceedsLimit(sanitize(separator.repeat(65)), 512), !legacyRenderer);
 }
 // Compare plans against the actual gateway renderer, including invisible Unicode
 // expansion and ordinary astral/text rooms. The product deliberately retains the
@@ -110,9 +113,9 @@ for (const point of codepoints) for (const repetitions of [1, 50, 100]) {
   if (point === 0x2028 || point === 0x2029) {
     const escaped = expected.replace(/[\u2028\u2029]/g,
       char => `\\u{${char.codePointAt(0).toString(16)}}`);
-    assert.equal(rendered, legacySdk ? expected.replace(/[\u2028\u2029]/g, "\n") : escaped);
+    assert.equal(rendered, legacyRenderer ? expected.replace(/[\u2028\u2029]/g, "\n") : escaped);
     const conservativeOverflow = exceedsLimit(escaped, 512);
-    if (legacySdk && conservativeOverflow) {
+    if (legacyRenderer && conservativeOverflow) {
       assert.equal(overflow, false, "legacy renderer fits; product must still reject");
       conservativeRejections++;
     } else assert.equal(overflow, conservativeOverflow);
@@ -125,7 +128,7 @@ for (const point of codepoints) for (const repetitions of [1, 50, 100]) {
     assert.equal(exceedsLimit(sanitize(planned.approval), 512), false);
   }
 }
-assert.equal(conservativeRejections, legacySdk ? 4 : 0,
+assert.equal(conservativeRejections, legacyRenderer ? 4 : 0,
   "both legacy separators at 50/100 repetitions retain conservative rejection");
 let resolution;
 notify({ onResolution(value) { resolution = value; } }, "allow-once");
