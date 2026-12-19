@@ -42,7 +42,7 @@ Use OpenClaw's supported plugin SDK interfaces for routing, STT, dispatch and TT
 | Environment variable | Coverage |
 | --- | --- |
 | `OPENCLAW_TEST_SDK_ROOT` | Path to an OpenClaw package directory. The account-start test uses its public registration and routing with device and playback doubles. It also runs if the package resolves normally. |
-| `CLAWSAT_OPENCLAW_ARTIFACTS` | JSON array of absolute paths to OpenClaw package directories. The agent test inspects version-specific bundled registrar, approval and rendering code. The bundled-code fixture has been checked against the 2026.12.13 and 2026.12.16 layouts. |
+| `CLAWSAT_OPENCLAW_ARTIFACTS` | JSON array of absolute paths to OpenClaw package directories. The agent test inspects version-specific bundled registrar, approval and rendering code and exercises the real public outcome reader through the voice adapter. The bundled-code fixture has been checked against the 2026.12.13 and 2026.12.16 layouts. |
 
 For a local 2026.12.13 package, replace both paths in this POSIX shell example.
 
@@ -68,10 +68,10 @@ ClawSat uses the public `GetReplyOptions.onAgentRunTerminalOutcome` callback and
 
 | OpenClaw | Evidence for this change |
 | --- | --- |
-| 2026.11.10 | Official versioned source declares the callback and exports the settled-outcome reader. Release-package execution for this change is unverified. |
+| [2026.11.10 SDK export](https://github.com/openclaw/openclaw/blob/v2026.11.10/src/plugin-sdk/channel-inbound.ts#L56-L59) | Official versioned source declares the callback and exports the settled-outcome reader. Release-package execution for this change is unverified. |
 | 2026.12.13 | Existing local SDK package: offline account registration/routing and agent-tool registrar/approval fixtures; installed dispatch/runner code forwards the callback and can report `aborted`. |
 | 2026.12.16 | Existing local SDK package: the same offline checks; installed dispatch/runner code forwards the callback and can report `aborted`. |
-| 2026.12.18-beta.2 | Official versioned source forwards the callback, including `aborted`, and exports the settled-outcome reader. Release-package execution is unverified. |
+| [2026.12.18-beta.2 SDK export](https://github.com/openclaw/openclaw/blob/v2026.12.18-beta.2/src/plugin-sdk/channel-inbound.ts#L65-L68) | Official versioned source forwards the callback, including `aborted`, and exports the settled-outcome reader. Release-package execution is unverified. |
 
 The declared minimum stays 2026.11.10. A compatibility range is not evidence that every intermediate or future release was tested. The version-independent adapter regressions use controlled callbacks; the SDK fixtures do not run a real model or prove a complete live voice turn. No new hardware, audibility or native Windows run is implied by these checks.
 
