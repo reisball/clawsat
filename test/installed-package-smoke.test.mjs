@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { isolatedEnvironment, smokeInstalledPackage, verifyInspection } from "../scripts/smoke-installed-package.mjs";
+import { isolatedEnvironment, smokeInstalledPackage, verifyInspection, verifySetupHelp } from "../scripts/smoke-installed-package.mjs";
 
 test("smoke subprocess environment excludes ambient credentials, profiles and Node hooks", () => {
   const env = isolatedEnvironment("/disposable", {
@@ -21,7 +21,15 @@ test("smoke subprocess environment excludes ambient credentials, profiles and No
   assert.equal(isolatedEnvironment("/disposable", { NPM_CONFIG_OFFLINE: "true" }).npm_config_offline, "true");
 });
 
-for (const failAt of [1, 2, 3, 0]) {
+const setupHelp = `Usage: openclaw clawsat setup [options]
+Interactively add or recover one Wi-Fi-connected Voice PE
+Options:
+  --retry-after-reset
+  --retry-provisioning
+  -h, --help
+`;
+
+for (const failAt of [1, 2, 3, 4, 0]) {
   test(`native checker uses local pack and cleans disposable state (failure stage ${failAt})`, () => {
     const parent = mkdtempSync(join(tmpdir(), "clawsat-smoke-unit-"));
     try {
@@ -54,6 +62,10 @@ for (const failAt of [1, 2, 3, 0]) {
             "--force", "--accept-capabilities"]);
           return "";
         }
+        if (calls === 4) {
+          assert.deepEqual(args.slice(1), ["clawsat", "setup", "--help"]);
+          return setupHelp;
+        }
         assert.deepEqual(args.slice(1), ["plugins", "inspect", "clawsat", "--runtime", "--json"]);
         const installed = join(options.env.OPENCLAW_STATE_DIR, "extensions", "clawsat");
         mkdirSync(installed, { recursive: true });
@@ -62,13 +74,13 @@ for (const failAt of [1, 2, 3, 0]) {
         return JSON.stringify({ inspectionScope: "cli", gatewayRuntime: null,
           plugin: { id: "clawsat", version: "0.2.2", status: "loaded", imported: true,
             channelIds: ["clawsat"], source: join(installed, "index.mjs") },
-          cliCommands: ["clawsat"], tools: [{ names: ["clawsat_setup"] }] });
+          cliCommands: [], tools: [{ names: ["clawsat_setup"] }] });
       };
       const check = () => smokeInstalledPackage({ ambient: { OPENCLAW_TEST_SDK_ROOT: sdk,
         OPENCLAW_GATEWAY_TOKEN: "secret" }, repo, run, temporaryParent: parent, log() {} });
       if (failAt) assert.throws(check, /synthetic process failure/);
       else assert.doesNotThrow(check);
-      assert.equal(calls, failAt || 3);
+      assert.equal(calls, failAt || 4);
       assert.deepEqual(readdirSync(parent).sort(), ["repo", "sdk"]);
       assert.ok(root);
     } finally { rmSync(parent, { recursive: true, force: true }); }
@@ -83,7 +95,7 @@ test("runtime discovery fails closed for unloaded or wrong channel plugins", () 
     { version: "0.2.2" }, "/unused"), /must not have a Gateway/);
 });
 
-test("runtime source and both setup registrations must come from the installed archive", () => {
+test("runtime source and tool registration must come from the installed archive", () => {
   const root = mkdtempSync(join(tmpdir(), "clawsat-source-unit-"));
   try {
     const installed = join(root, "installed"), checkout = join(root, "checkout.mjs");
@@ -93,16 +105,21 @@ test("runtime source and both setup registrations must come from the installed a
     const report = { inspectionScope: "cli", gatewayRuntime: null,
       plugin: { id: "clawsat", version: "0.2.2", status: "loaded", imported: true,
         channelIds: ["clawsat"], source: checkout },
-      cliCommands: ["clawsat"], tools: [{ names: ["clawsat_setup"] }] };
+      cliCommands: [], tools: [{ names: ["clawsat_setup"] }] };
     const check = () => verifyInspection(report, { version: "0.2.2" }, installed);
     assert.throws(check, /installed archive/);
     report.plugin.source = join(installed, "index.mjs");
-    report.cliCommands = [];
-    assert.throws(check, /Missing setup CLI/);
-    report.cliCommands = ["clawsat"];
     report.tools = [];
     assert.throws(check, /Missing setup tool/);
     report.tools = [{ names: ["clawsat_setup"] }];
     assert.doesNotThrow(check);
   } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("setup CLI registration is exercised through help, not manifest declarations", () => {
+  assert.doesNotThrow(() => verifySetupHelp(setupHelp));
+  for (const help of ["", "Usage: openclaw [options] [command]", setupHelp.replace("clawsat setup", "other setup"),
+    setupHelp.replace("--retry-after-reset", ""), setupHelp.replace("--retry-provisioning", "")]) {
+    assert.throws(() => verifySetupHelp(help), /Missing setup CLI/);
+  }
 });

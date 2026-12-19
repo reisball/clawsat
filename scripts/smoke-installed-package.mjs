@@ -47,8 +47,13 @@ export function verifyInspection(report, artifact, installed) {
   assert.deepEqual(plugin.channelIds, ["clawsat"]);
   assert.equal(realpathSync(plugin.source), realpathSync(join(installed, "index.mjs")),
     "Runtime must import the installed archive, not the checkout");
-  assert.ok(report.cliCommands.includes("clawsat"), "Missing setup CLI registration");
   assert.ok(report.tools.some(tool => tool.names.includes("clawsat_setup")), "Missing setup tool registration");
+}
+
+export function verifySetupHelp(help) {
+  assert.match(help, /Usage: openclaw clawsat setup \[options\]/, "Missing setup CLI registration");
+  for (const option of ["--retry-after-reset", "--retry-provisioning"])
+    assert.ok(help.includes(option), `Missing setup CLI option: ${option}`);
 }
 
 export function smokeInstalledPackage({
@@ -82,7 +87,8 @@ export function smokeInstalledPackage({
       assert.ok(artifact.files.some(file => file.path === path),
         `Prepared onboarding SDK file missing from archive: ${path}`);
     assert.equal(artifact.filename, `reisball-clawsat-${artifact.version}.tgz`);
-    const cli = (...args) => run(process.execPath, [join(sdk, "openclaw.mjs"), "plugins", ...args], options);
+    const openclaw = (...args) => run(process.execPath, [join(sdk, "openclaw.mjs"), ...args], options);
+    const cli = (...args) => openclaw("plugins", ...args);
     cli("install", join(root, artifact.filename), "--force", "--accept-capabilities");
     // Verified versioned upstream src/cli/plugins-cli.ts and
     // src/cli/plugins-lifecycle-client.ts at v2026.11.10 and v2026.12.16:
@@ -94,6 +100,11 @@ export function smokeInstalledPackage({
     const report = JSON.parse(cli("inspect", "clawsat", "--runtime", "--json"));
     const installed = join(env.OPENCLAW_STATE_DIR, "extensions", "clawsat");
     verifyInspection(report, artifact, installed);
+    // Runtime inspection uses full registration, whereas defineChannelPluginEntry
+    // invokes registerCliMetadata only in CLI-metadata mode. Its cliCommands can
+    // therefore be empty even when the real CLI is registered. Exercise that
+    // separate path; --help never invokes the interactive/device setup action.
+    verifySetupHelp(openclaw("clawsat", "setup", "--help"));
     const installedPackage = JSON.parse(readFileSync(join(installed, "package.json"), "utf8"));
     assert.equal(installedPackage.name, artifact.name);
     assert.equal(installedPackage.version, artifact.version);
