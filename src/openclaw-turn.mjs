@@ -49,7 +49,7 @@ function isEmptyCapture(decision) {
 // Call only after transport admission. Route and context must come from
 // the host, never from the satellite. The host owns the speech configuration.
 export async function runOpenClawVoiceTurn({
-  api, synthesizeSpeech, accountId, route, ctxPayload, pcm, signal, onTranscript, voicePrompt, location,
+  api, synthesizeSpeech, readAgentRunTerminalOutcome, accountId, route, ctxPayload, pcm, signal, onTranscript, voicePrompt, location,
 }) {
   const resolvedRoute = route && { ...route };
   if (!isId(accountId) || !isId(resolvedRoute?.agentId) || !isId(resolvedRoute?.sessionKey) ||
@@ -105,7 +105,7 @@ export async function runOpenClawVoiceTurn({
         assertAuthority: assertCurrent,
         replyOptions: {
           abortSignal: signal,
-          // Newer hosts also report "aborted". Only completion is success;
+          // Hosts including 2026.12.13 and .16 also report "aborted". Only completion is success;
           // retain any prior non-success across later callback notifications.
           onAgentRunTerminalOutcome(outcome) { if (outcome !== "completed") failed = true; },
         },
@@ -127,6 +127,9 @@ export async function runOpenClawVoiceTurn({
           },
         },
       }), signal);
+      // The public reader also sees recovery failures that do not notify the callback.
+      const settledOutcome = readAgentRunTerminalOutcome(result?.dispatchResult);
+      if (settledOutcome !== undefined && settledOutcome !== "completed") failed = true;
       if (failed || !result?.dispatched || result.admission?.kind !== "dispatch") {
         throw new Error("OpenClaw reply dispatch failed");
       }

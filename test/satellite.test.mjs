@@ -73,7 +73,7 @@ test("synthetic Native API wake and follow-up speak through HTTP in the same SDK
     runTurn({ pcm, signal, onTranscript }) {
       return runOpenClawVoiceTurn({
         api: { config: {}, runtime }, accountId, route, ctxPayload: { SessionKey: route.sessionKey },
-        pcm, signal, onTranscript,
+        pcm, signal, onTranscript, readAgentRunTerminalOutcome: () => undefined,
         async synthesizeSpeech({ text }) {
           calls.push(text);
           return { success: true, audioBuffer: pcmToWav(Buffer.alloc(6400)), outputFormat: "wav", fileExtension: ".wav" };
@@ -331,6 +331,7 @@ function pendingStage(stage) {
         return { dispatched: true, admission: { kind: "dispatch" } };
       } } },
     } },
+    readAgentRunTerminalOutcome: () => undefined,
     accountId: "test",
     route: { agentId: "test", channel: "clawsat", accountId: "test", sessionKey: "agent:test:clawsat:test:direct:fixture" },
     ctxPayload: { SessionKey: "agent:test:clawsat:test:direct:fixture" },

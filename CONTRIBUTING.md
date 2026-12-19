@@ -64,15 +64,18 @@ npm.cmd test
 
 ### Agent-outcome SDK compatibility
 
-ClawSat uses the public `GetReplyOptions.onAgentRunTerminalOutcome` callback and does not read the private dispatch-result symbol. Any callback value other than `completed` suppresses synthesis for that turn; later notifications cannot erase a non-success outcome. This includes the `aborted` value emitted by newer hosts. Dispatch rejection, delivery errors and the caller's abort signal remain independent checks.
+ClawSat uses the public `GetReplyOptions.onAgentRunTerminalOutcome` callback and the public `readAgentRunTerminalOutcome` export from `openclaw/plugin-sdk/channel-inbound`. It never reads the private symbol directly. Any callback value other than `completed` suppresses synthesis for that turn; later notifications cannot erase a non-success outcome. This includes the `aborted` value emitted by both checked 2026.12.x packages. Dispatch rejection, delivery errors and the caller's abort signal remain independent checks.
 
 | OpenClaw | Evidence for this change |
 | --- | --- |
-| 2026.11.10 | Official versioned source declares the public callback. Release-package execution for this change is unverified. |
-| 2026.12.13 | Existing local SDK package: offline account registration/routing and agent-tool registrar/approval fixtures; public-callback adapter regressions. |
+| 2026.11.10 | Official versioned source declares the callback and exports the settled-outcome reader. Release-package execution for this change is unverified. |
+| 2026.12.13 | Existing local SDK package: offline account registration/routing and agent-tool registrar/approval fixtures; installed dispatch/runner code forwards the callback and can report `aborted`. |
 | 2026.12.16 | Existing local SDK package: the same offline checks; installed dispatch/runner code forwards the callback and can report `aborted`. |
+| 2026.12.18-beta.2 | Official versioned source forwards the callback, including `aborted`, and exports the settled-outcome reader. Release-package execution is unverified. |
 
-The declared minimum stays 2026.11.10. A compatibility range is not evidence that every intermediate or future release was tested. The adapter regressions use controlled callbacks; the SDK fixtures do not run a real model or prove a complete live voice turn. No new hardware, audibility or native Windows run is implied by these checks.
+The declared minimum stays 2026.11.10. A compatibility range is not evidence that every intermediate or future release was tested. The version-independent adapter regressions use controlled callbacks; the SDK fixtures do not run a real model or prove a complete live voice turn. No new hardware, audibility or native Windows run is implied by these checks.
+
+The callback alone is not a complete dispatch-outcome contract: host-side recovery can mark the settled dispatch failed without another callback, even after reporting completion. After dispatch settles, ClawSat also reads `result.dispatchResult` through the public SDK accessor. A recorded failure or abort prevents synthesis. Successful command replies without an agent callback or recorded agent outcome remain accepted. Local package fixtures exercise the actual exported reader with synthetic host annotations and the ClawSat adapter; they do not execute the host's full recovery pipeline.
 
 ### Platform coverage
 
