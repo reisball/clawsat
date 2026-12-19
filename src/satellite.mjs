@@ -112,6 +112,12 @@ export function attachSatellite({
     }
     // Do not replay, replace, or add a second turn on an ambiguous start.
     if (current) return;
+    // A protocol cancellation/timeout is not provider settlement. Keep one
+    // processing slot until actual completion, even for non-cooperative TTS.
+    if (processing.size) {
+      try { va.respondToRequest({ error: true }); } catch {}
+      return;
+    }
     clip?.revoke();
     clip = undefined;
     const turn = {

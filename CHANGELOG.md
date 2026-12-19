@@ -2,7 +2,11 @@
 
 ## Unreleased
 
-No changes yet.
+The next release targets `v0.2.1`; a source build produces `reisball-clawsat-0.2.1.tgz`.
+
+### Fixed
+
+- Keep a satellite's processing slot occupied until cancelled or timed-out provider work actually settles. Refuse new starts while busy instead of accumulating more TTS operations; other satellites remain independent (#47).
 
 ## 0.2.0 — 2026-12-19
 

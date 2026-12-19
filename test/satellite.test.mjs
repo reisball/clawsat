@@ -15,7 +15,7 @@ class Device extends EventEmitter {
   isEncrypted = true;
   frames = [];
   voiceAssistant = {
-    respondToRequest: () => this.frames.push(["ACK"]),
+    respondToRequest: (options) => this.frames.push([options?.error ? "REFUSED" : "ACK"]),
     subscribe: (flag) => this.frames.push(["SUBSCRIBE", flag]),
     sendEvent: (number, fields) => this.frames.push([
       Object.keys(VoiceAssistantEvent).find((key) => VoiceAssistantEvent[key] === number),
@@ -413,26 +413,81 @@ for (const stage of ["stt", "agent", "tts", "encoding", "http"]) {
   }
 }
 
-test("drain includes multiple cancelled turns, including work no longer current", async () => {
-  const client = new Device();
-  const pending = [];
-  const detach = attachSatellite({ client, events: VoiceAssistantEvent,
-    runTurn({ signal }) { const task = Promise.withResolvers(); pending.push({ ...task, signal }); return task.promise; },
-    output: satelliteOutput(() => assert.fail("stale encoding")),
-  });
-  for (let n = 0; n < 2; n++) {
+for (const ending of ["cancel", "timeout"]) for (const outcome of ["resolve", "reject"]) {
+  test(`${ending} retains admission until old work really settles on ${outcome}`, { timeout: 5000 }, async (t) => {
+    if (ending === "timeout") t.mock.timers.enable({ apis: ["setTimeout"] });
+    const client = new Device(), pending = Promise.withResolvers();
+    let calls = 0, oldSignal;
+    const detach = attachSatellite({ client, events: VoiceAssistantEvent,
+      runTurn({ signal }) {
+        calls++;
+        if (calls === 1) { oldSignal = signal; return pending.promise; }
+        return Promise.resolve({ kind: "empty-input" });
+      },
+      playback: { publish() { assert.fail("cancelled audio must not publish"); } },
+      output: satelliteOutput(() => assert.fail("cancelled audio must not encode")),
+    });
+    t.after(async () => { const drain = detach(); pending.resolve({ kind: "audio" }); await drain; });
     client.start(); client.capture();
-    client.emit("voiceAssistantRequest", { start: false });
-  }
-  let drained = false;
-  const drain = detach().then(() => { drained = true; });
-  pending[1].resolve({ kind: "audio" });
-  await setImmediate();
-  const premature = drained;
-  pending[0].reject(new Error("older turn failed late"));
-  await drain;
-  assert.equal(premature, false);
-  assert.ok(pending.every(({ signal }) => signal.aborted));
+    if (ending === "cancel") client.emit("voiceAssistantRequest", { start: false });
+    else t.mock.timers.tick(90_000);
+    assert.equal(oldSignal.aborted, true);
+    for (let n = 0; n < 5; n++) {
+      client.start(); client.capture();
+      client.emit("voiceAssistantRequest", { start: false });
+      await setImmediate();
+      assert.equal(calls, 1, "unsettled cancelled work still owns admission");
+    }
+    assert.equal(client.frames.filter(([name]) => name === "REFUSED").length, 5);
+    assert.equal(client.frames.filter(([name]) => name === "ACK").length, 1);
+    if (outcome === "reject") pending.reject(new Error("synthetic late failure"));
+    else pending.resolve({ kind: "audio" });
+    await setImmediate();
+    assert.equal(calls, 1, "busy starts were not queued or replayed");
+    client.start(); client.capture(); await setImmediate();
+    assert.equal(calls, 2, "fresh starts resume after real settlement");
+    assert.equal(client.frames.some(([name]) => name === "TTS_END"), false);
+  });
+}
+
+test("held buffered TTS keeps its slot while a sibling satellite can proceed", { timeout: 5000 }, async (t) => {
+  const fx = pendingStage("tts"), first = new Device(), sibling = new Device();
+  let firstCalls = 0, siblingCalls = 0;
+  const detach = attachSatellite({ ...fx, client: first, events: VoiceAssistantEvent,
+    runTurn(input) { firstCalls++; return fx.runTurn(input); },
+  });
+  const detachSibling = attachSatellite({ client: sibling, events: VoiceAssistantEvent,
+    async runTurn() { siblingCalls++; return { kind: "empty-input" }; },
+  });
+  t.after(async () => { const drain = detach(); fx.release(); await Promise.all([drain, detachSibling()]); });
+  first.start(); first.capture(); await fx.entered;
+  first.emit("voiceAssistantRequest", { start: false });
+  for (let n = 0; n < 5; n++) { first.start(); first.capture(); }
+  assert.equal(firstCalls, 1);
+  assert.equal(fx.calls.filter(name => name === "tts").length, 1);
+  sibling.start(); sibling.capture(); await setImmediate();
+  assert.equal(siblingCalls, 1);
+  assert.equal(firstCalls, 1);
+  assert.equal(first.frames.some(([name]) => name === "TTS_END"), false);
+});
+
+test("a failed busy response cannot release outstanding work", async (t) => {
+  const client = new Device(), pending = Promise.withResolvers();
+  let calls = 0;
+  const detach = attachSatellite({ client, events: VoiceAssistantEvent,
+    runTurn() { calls++; return pending.promise; },
+    playback: { publish() { assert.fail("cancelled output"); } },
+  });
+  t.after(async () => { const drain = detach(); pending.resolve({ kind: "empty-input" }); await drain; });
+  client.start(); client.capture();
+  client.emit("voiceAssistantRequest", { start: false });
+  client.voiceAssistant.respondToRequest = ({ error }) => {
+    assert.equal(error, true);
+    throw new Error("synthetic response failure");
+  };
+  assert.doesNotThrow(() => client.start());
+  assert.doesNotThrow(() => client.start());
+  assert.equal(calls, 1);
 });
 
 test("reentrant detach in runTurn still owns that processing task", async () => {
