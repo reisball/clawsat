@@ -3,6 +3,7 @@ import { registerHooks } from "node:module";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 const artifact = process.env.CLAWSAT_SDK_ARTIFACT;
+const sdkVersion = JSON.parse(readFileSync(artifact + "/package.json", "utf8")).version;
 const sdkParent = pathToFileURL(artifact + "/package.json").href;
 registerHooks({ resolve(specifier, ctx, next) {
   if (specifier.startsWith("openclaw/plugin-sdk/"))
@@ -18,7 +19,11 @@ for (const outcome of ["failed", "aborted", "completed", undefined]) {
   let spoke = false;
   const dispatchResult = outcome === undefined ? { commandReply: true } :
     { [Symbol.for("openclaw.agentRunTerminalOutcome")]: outcome };
-  assert.equal(readAgentRunTerminalOutcome(dispatchResult), outcome);
+  // v2026.11.10 src/agents/agent-run-terminal-outcome.ts only recognizes
+  // completed/failed; newer tested SDKs also recognize aborted. Keep the
+  // old contract explicit rather than skipping the public-reader assertions.
+  const expected = sdkVersion === "2026.11.10" && outcome === "aborted" ? undefined : outcome;
+  assert.equal(readAgentRunTerminalOutcome(dispatchResult), expected);
   const run = runOpenClawVoiceTurn({
     api: { config: {}, runtime: {
       mediaUnderstanding: { async transcribeAudioFile() { return { text: "fixture" }; } },
@@ -35,7 +40,7 @@ for (const outcome of ["failed", "aborted", "completed", undefined]) {
     async synthesizeSpeech() { spoke = true; return { success: true, outputFormat: "wav",
       fileExtension: ".wav", audioBuffer: Buffer.from("fixture") }; },
   });
-  if (outcome === "failed" || outcome === "aborted") {
+  if (expected === "failed" || expected === "aborted") {
     await assert.rejects(run, /dispatch failed/);
     assert.equal(spoke, false);
   } else {
