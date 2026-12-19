@@ -31,7 +31,7 @@ Cancellation, timeout or disconnect ends the active protocol turn immediately, b
 
 On detach the connection stops accepting input and exposes one shared promise for cleanup before invoking abort handlers or diagnostics. A callback that triggers another detach waits on the same work. Diagnostic exceptions cannot interrupt cleanup. Reconnect waits for the old connection's work to finish. Account shutdown also closes the playback server.
 
-There is no fixed grace period. A provider that ignores its timeout and never settles can block reconnect or shutdown. Check provider timeouts when the delay exceeds the [normal reconnect schedule](diagnostics.md#reconnect-timing).
+There is no fixed grace period. A provider that ignores its timeout and never settles can block new turns on that device, reconnect or shutdown. Check provider timeouts when the delay exceeds the [normal reconnect schedule](diagnostics.md#reconnect-timing).
 
 ## Offline regression coverage
 

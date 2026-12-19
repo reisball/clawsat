@@ -473,7 +473,7 @@ test("held buffered TTS keeps its slot while a sibling satellite can proceed", {
 
 test("a failed busy response cannot release outstanding work", async (t) => {
   const client = new Device(), pending = Promise.withResolvers();
-  let calls = 0;
+  let calls = 0, refusals = 0;
   const detach = attachSatellite({ client, events: VoiceAssistantEvent,
     runTurn() { calls++; return pending.promise; },
     playback: { publish() { assert.fail("cancelled output"); } },
@@ -481,13 +481,20 @@ test("a failed busy response cannot release outstanding work", async (t) => {
   t.after(async () => { const drain = detach(); pending.resolve({ kind: "empty-input" }); await drain; });
   client.start(); client.capture();
   client.emit("voiceAssistantRequest", { start: false });
-  client.voiceAssistant.respondToRequest = ({ error }) => {
+  const respond = client.voiceAssistant.respondToRequest;
+  client.voiceAssistant.respondToRequest = ({ error } = {}) => {
     assert.equal(error, true);
+    refusals++;
     throw new Error("synthetic response failure");
   };
   assert.doesNotThrow(() => client.start());
   assert.doesNotThrow(() => client.start());
   assert.equal(calls, 1);
+  assert.equal(refusals, 2, "the busy path actually tried both refusals");
+  pending.resolve({ kind: "empty-input" }); await setImmediate();
+  client.voiceAssistant.respondToRequest = respond;
+  client.start(); client.capture(); await setImmediate();
+  assert.equal(calls, 2, "send errors do not permanently occupy the slot");
 });
 
 test("reentrant detach in runTurn still owns that processing task", async () => {
