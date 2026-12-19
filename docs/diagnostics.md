@@ -40,7 +40,7 @@ Filter the Gateway log for JSON events with `service` set to `clawsat`. Follow `
 
 ### Unavailable device credentials
 
-On the development build, expected credential failures skip only the affected device at startup. ClawSat logs neither values nor variable names. There is no fallback to another credential or speaker.
+In 0.2.0, expected credential failures skip only the affected device at startup. ClawSat logs neither values nor variable names. There is no fallback to another credential or speaker.
 
 | Event | Reason or action |
 | --- | --- |

@@ -20,6 +20,6 @@ Start with [one Voice PE and one agent](setup.md). If you already have a working
 
 - [Diagnostics](diagnostics.md) — Trace a missing reply, identify connection failures and verify playback.
 - [Turn lifecycle](turn-lifecycle.md) — Follow the audio pipeline, timeouts, cancellation and reconnection.
-- [Upgrading](migration.md) — Compare the release with the development build and preserve existing credentials.
+- [Upgrading](migration.md) — Compare releases and preserve existing credentials.
 
 [Project home](../README.md) · [Configuration reference](configuration.md) · [Contributing](https://github.com/reisball/clawsat/blob/main/CONTRIBUTING.md)

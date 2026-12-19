@@ -4,13 +4,13 @@
 
 No changes yet.
 
-## 0.2.0 — 2026-12-18
+## 0.2.0 — 2026-12-19
 
 Agent-guided satellite setup, per-device Yamaha MusicCast playback and reliability improvements. The release archive is `reisball-clawsat-0.2.0.tgz` and its source tag is `v0.2.0`.
 
 ### Added
 
-- Select [Yamaha MusicCast](docs/musiccast.md) per satellite alongside Voice PE and HTTP playback. A shared provider registry handles selection, validation and listener requirements.
+- Select [Yamaha MusicCast](docs/musiccast.md) per satellite alongside Voice PE and HTTP playback. A shared provider registry handles selection, validation and listener requirements (#42).
 - Run HTTP-only accounts without a local playback address, port or listener. Mixed accounts open the shared server only for usable local speakers (#33).
 - Inspect a Wi-Fi-connected Voice PE from an owner conversation and review a one-time native approval with [agent-guided setup](docs/agent-setup.md) (#3).
 - Recover an explicitly rejected first key with [`--retry-provisioning`](docs/voice-pe-setup.md#explicitly-rejected-first-key) after fresh identity and provisioning checks. The existing key is reused (#8).
@@ -31,6 +31,14 @@ Agent-guided satellite setup, per-device Yamaha MusicCast playback and reliabili
 - Wait for unfinished voice work on disconnect and shutdown while preventing late playback (#7).
 - Keep admitted local downloads alive across URL expiry and handle single byte ranges consistently (#4, #13).
 - Reject local replies over 90 seconds using decoded sample counts, including inputs with timestamp gaps (#12).
+
+### Upgrading
+
+Keep existing device IDs, credential references, agent bindings and recording settings. Working satellites do not need to be paired again. Follow the [upgrade guide](docs/migration.md) and check the first spoken reply on each configured speaker after updating.
+
+### Validation
+
+The release passed 382 offline tests with no skips, including local OpenClaw 2026.12.13 SDK checks. Package validation does not replace live gateway, pairing or audibility checks; this release preparation did not repeat those tests. The new agent setup path has source-contract verification for the minimum declared OpenClaw 2026.11.10, but has not been executed against that full release package.
 
 ## 0.1.1 — 2026-12-11
 

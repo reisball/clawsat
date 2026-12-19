@@ -17,14 +17,14 @@ npm view openclaw@2026.12.3 engines.node
 
 Replace the version in the last command with the installed OpenClaw release. The [2026.11.10](https://registry.npmjs.org/openclaw/2026.11.10) and [2026.12.3](https://registry.npmjs.org/openclaw/2026.12.3) packages both specify `>=24.16.0 <25 || >=26.1.0`. Node 24.16.0 is one compatible example. The Gateway service must also see FFmpeg and the correct Node executable.
 
-For guided setup, Voice PE or MusicCast playback, choose a stable LAN IPv4 address on the Gateway and a free TCP port, typically 8744. [HTTP-only configurations](http-audio.md#clawsat-configuration) can omit both on the development build. Allow the selected speaker to reach that port directly. The Gateway connects to the device on TCP 6053 by default. Keep these connections on the trusted LAN.
+For guided setup, Voice PE or MusicCast playback, choose a stable LAN IPv4 address on the Gateway and a free TCP port, typically 8744. [HTTP-only configurations](http-audio.md#clawsat-configuration) can omit both in 0.2.0. Allow the selected speaker to reach that port directly. The Gateway connects to the device on TCP 6053 by default. Keep these connections on the trusted LAN.
 
 ## 2. Choose one setup path
 
 | Starting point | What to do |
 | --- | --- |
 | New Voice PE on Linux or macOS | [Join Wi-Fi and pair in a terminal](voice-pe-setup.md). |
-| New Voice PE with the development build and an owner conversation | [Ask the agent to inspect it](agent-setup.md) after Wi-Fi enrollment. |
+| New Voice PE with 0.2.0 and an owner conversation | [Ask the agent to inspect it](agent-setup.md) after Wi-Fi enrollment. |
 | Known Noise key, including native Windows | [Configure the device manually](#use-an-existing-noise-key). |
 | Earlier guided setup stopped | [Check for a retained key](voice-pe-setup.md#if-interrupted-or-unverified) before attempting another write. |
 
