@@ -2,7 +2,7 @@
 
 [Documentation](README.md) · [Device settings](configuration.md#device-settings) · [HTTP receiver](http-audio.md)
 
-The [development build](../README.md#build-from-source) can play a Voice PE reply directly on a Yamaha MusicCast speaker. The satellite still handles the wake word and microphone. Its agent, session and encryption key stay the same. The direct playback path has been tested on a MusicCast 20 (WX-021).
+ClawSat 0.2.0 can play a Voice PE reply directly on a Yamaha MusicCast speaker. The satellite still handles the wake word and microphone. Its agent, session and encryption key stay the same. The direct playback path has been tested on a MusicCast 20 (WX-021).
 
 ## Choose the speaker
 

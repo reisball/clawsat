@@ -65,7 +65,7 @@ Ctrl-C or EOF cancels setup. The result distinguishes attempted and confirmed co
 
 ### Explicitly rejected first key
 
-On the development build, if the same unpaired device still supports first-key provisioning, use the following command. No reset or Wi-Fi re-enrollment is needed if the checks pass.
+In 0.2.0, if the same unpaired device still supports first-key provisioning, use the following command. No reset or Wi-Fi re-enrollment is needed if the checks pass.
 
 ```sh
 openclaw clawsat setup --retry-provisioning

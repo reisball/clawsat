@@ -14,7 +14,7 @@ Enable the installed plugin under `plugins.entries.clawsat.enabled`. Put device 
 | `devices` | Array of 1–4 devices | Each device needs a unique ID and IPv4 address. |
 | `defaults` | Optional object | Sets the five shared [voice options](#voice-options). |
 
-If any configured device uses `voice_pe` or `musiccast`, or omits `output`, both playback settings are required. On an HTTP-only account you can omit both. Any supplied values must still be valid. The development build opens a single shared listener only when at least one device using Voice PE or MusicCast playback has usable credentials. A bind error then prevents startup.
+If any configured device uses `voice_pe` or `musiccast`, or omits `output`, both playback settings are required. On an HTTP-only account you can omit both. Any supplied values must still be valid. Version 0.2.0 opens a single shared listener only when at least one device using Voice PE or MusicCast playback has usable credentials. A bind error then prevents startup.
 
 ## Device settings
 
@@ -47,7 +47,7 @@ Guided setup also rejects duplicate hostnames and managed MAC addresses. A devic
 | `pskEnv` | Name the protected Gateway environment variable containing the existing Noise key. Available on all supported platforms. |
 | `managedKeyMac` | Written by guided setup. Twelve lowercase hexadecimal digits identify the protected key in the Gateway profile. The record is bound to the device ID and server name. Linux and macOS only. |
 
-Use environment names starting with an uppercase letter, followed by uppercase letters, digits or underscores, up to 80 characters total. Never put credential values in these fields. A missing or invalid credential [skips the affected device](diagnostics.md#unavailable-device-credentials) in the development build.
+Use environment names starting with an uppercase letter, followed by uppercase letters, digits or underscores, up to 80 characters total. Never put credential values in these fields. A missing or invalid credential [skips the affected device](diagnostics.md#unavailable-device-credentials) in 0.2.0.
 
 ## Voice options
 

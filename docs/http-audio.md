@@ -14,7 +14,7 @@ Use an HTTP receiver when another service controls the speaker. For direct Yamah
 
 ## ClawSat configuration
 
-Merge these fields into one existing device. Remove any `musiccast` block from that device. In the development build, you can omit `playbackHost` and `playbackPort` when **every** device uses HTTP. No local listener opens, even if valid settings remain from a previous setup. Release v0.1.1 still needs both settings and a free port.
+Merge these fields into one existing device. Remove any `musiccast` block from that device. In 0.2.0, you can omit `playbackHost` and `playbackPort` when **every** device uses HTTP. No local listener opens, even if valid settings remain from a previous setup. Release v0.1.1 still needs both settings and a free port.
 
 To switch one device back to the Voice PE speaker, remove `externalAudio`, set `output` to `voice_pe` and supply both playback settings on the channel.
 
@@ -48,7 +48,7 @@ If the receiver needs authentication, put the raw token in a protected Gateway e
 | `completed` | Report external completion. Check audibility separately. |
 | `failed` | End the turn as failed. Some audio may already have played. |
 
-**Duration limit.** The development build accepts exactly 30 seconds (480,000 samples at 16 kHz). ClawSat counts decoded samples even across timestamp gaps. One extra sample rejects the entire reply before any POST. The receiver gets no partial audio.
+**Duration limit.** Version 0.2.0 accepts exactly 30 seconds (480,000 samples at 16 kHz). ClawSat counts decoded samples even across timestamp gaps. One extra sample rejects the entire reply before any POST. The receiver gets no partial audio.
 
 ## When playback is uncertain
 

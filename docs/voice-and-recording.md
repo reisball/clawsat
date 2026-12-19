@@ -56,7 +56,7 @@ On `voice_pe` output, set `followUp` to `true` to allow one hands-free follow-up
 
 ClawSat collects up to 8,000 characters of final reply text, including separators. It rejects a longer reply before synthesis. A concise voice prompt can help keep the audio within the speaker's duration limit.
 
-On the development build, **exactly 90 seconds** of decoded 48 kHz mono PCM16 audio is accepted. A longer local answer fails in full. The device receives an error, the turn ends as `failed` and no playback URL is published.
+In 0.2.0, **exactly 90 seconds** of decoded 48 kHz mono PCM16 audio is accepted. A longer local answer fails in full. The device receives an error, the turn ends as `failed` and no playback URL is published.
 
 FFmpeg accepts at most 8 MiB of synthesized input and runs for up to 15 seconds. The converter reads a pipe using an allowlisted demuxer. It checks up to 4,320,001 resampled samples, independent of timestamp gaps. The extra sample triggers rejection. At most 8,640,000 bytes of local PCM are retained. Cancellation terminates conversion.
 

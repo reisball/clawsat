@@ -2,7 +2,7 @@
 
 [Documentation](README.md) · [Terminal setup](voice-pe-setup.md) · [Release differences](migration.md)
 
-An OpenClaw owner can ask an agent to add a Wi-Fi-connected Voice PE using the bundled skill and `clawsat_setup`. This path requires the development build on Linux or macOS. It shares the terminal setup's [protected key store](voice-pe-setup.md#protected-key-storage) and pairing checks.
+An OpenClaw owner can ask an agent to add a Wi-Fi-connected Voice PE using the bundled skill and `clawsat_setup`. This path requires ClawSat 0.2.0 on Linux or macOS. It shares the terminal setup's [protected key store](voice-pe-setup.md#protected-key-storage) and pairing checks.
 
 Use a private owner conversation. Only an owner can invoke setup. OpenClaw's native approval policy determines who can resolve the prompt. That may include command-authorized chat participants, configured plugin approvers or an operator approval client. The person approving may differ from the requester.
 
