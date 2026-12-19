@@ -4,11 +4,11 @@
 
 ## Choose the guide for your build
 
-If you installed [ClawHub version 0.1.1](https://clawhub.ai/reisball/plugins/clawsat) or the corresponding GitHub release, follow the [v0.1.1 guides](https://github.com/reisball/clawsat/tree/v0.1.1/docs). These guides describe 0.2.0, available as `reisball-clawsat-0.2.0.tgz` from [GitHub Releases](https://github.com/reisball/clawsat/releases/tag/v0.2.0) or through ClawHub.
+If you installed [ClawHub version 0.1.1](https://clawhub.ai/reisball/plugins/clawsat) or the corresponding GitHub release, follow the [v0.1.1 guides](https://github.com/reisball/clawsat/tree/v0.1.1/docs). These guides describe 0.2.1, available as `reisball-clawsat-0.2.1.tgz` from [GitHub Releases](https://github.com/reisball/clawsat/releases/tag/v0.2.1) or through ClawHub.
 
 Earlier development checkouts used the same `reisball-clawsat-0.1.1.tgz` filename as the published release. For those archives, use the bundled guides and check the installed CLI options. Record the source commit with `git rev-parse HEAD` when building locally.
 
-| Capability | [v0.1.1](https://github.com/reisball/clawsat/tree/v0.1.1/docs) | [0.2.0](README.md) |
+| Capability | [v0.1.1](https://github.com/reisball/clawsat/tree/v0.1.1/docs) | [0.2.1](README.md) |
 | --- | --- | --- |
 | Terminal pairing and manual environment keys | Available | Available |
 | Verify with a retained key and recover after a confirmed physical reset | Available | Available |

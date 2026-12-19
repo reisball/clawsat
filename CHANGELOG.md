@@ -2,11 +2,25 @@
 
 ## Unreleased
 
-The next release targets `v0.2.1`; a source build produces `reisball-clawsat-0.2.1.tgz`.
+No changes yet.
+
+## 0.2.1 — 2026-12-19
+
+Fix the resource-use issue reported by the ClawHub 0.2.0 audit: cancelled voice turns no longer admit more provider work while an earlier operation is still pending.
 
 ### Fixed
 
 - Keep a satellite's processing slot occupied until cancelled or timed-out provider work actually settles. Refuse new starts while busy instead of accumulating more TTS operations; other satellites remain independent (#47).
+- Use the existing Native API error response for busy requests. Do not capture, queue or replay them. Normal admission resumes after settlement; late cancelled audio remains suppressed.
+- Clarify busy-after-cancellation diagnostics and the effect of a provider that never settles.
+
+### Upgrading
+
+Update the plugin without re-pairing working satellites or changing credentials and agent bindings. If a provider is still finishing a cancelled request, wait for it to settle before asking again on that device. See [turn cancellation and cleanup](docs/turn-lifecycle.md).
+
+### Validation
+
+387 offline tests passed with no skips, including local OpenClaw 2026.12.13 SDK checks. Independent review approved the exact fix; regressions cover cancellation, timeout, late success/failure, busy-response errors, sibling independence, follow-up and reconnect behavior. No new live gateway, firmware or speaker-hearing test was performed for this release.
 
 ## 0.2.0 — 2026-12-19
 
