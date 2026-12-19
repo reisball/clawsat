@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 const artifact = process.env.CLAWSAT_SDK_ARTIFACT;
 const sdkVersion = JSON.parse(readFileSync(artifact + "/package.json", "utf8")).version;
+// Verified legacy contracts only; unknown/newer SDKs retain the strict assertions.
+const legacySdk = ["2026.11.10", "2026.12.6"].includes(sdkVersion);
 const sdkParent = pathToFileURL(artifact + "/package.json").href;
 registerHooks({ resolve(specifier, ctx, next) {
   if (specifier.startsWith("openclaw/plugin-sdk/"))
@@ -19,10 +21,10 @@ for (const outcome of ["failed", "aborted", "completed", undefined]) {
   let spoke = false;
   const dispatchResult = outcome === undefined ? { commandReply: true } :
     { [Symbol.for("openclaw.agentRunTerminalOutcome")]: outcome };
-  // v2026.11.10 src/agents/agent-run-terminal-outcome.ts only recognizes
-  // completed/failed; newer tested SDKs also recognize aborted. Keep the
-  // old contract explicit rather than skipping the public-reader assertions.
-  const expected = sdkVersion === "2026.11.10" && outcome === "aborted" ? undefined : outcome;
+  // v2026.11.10 src/channels/turn/agent-run-terminal-outcome.ts and the
+  // installed 2026.12.6 reader only recognize completed/failed. Tested
+  // 2026.12.13/16 and newer SDKs must also recognize aborted.
+  const expected = legacySdk && outcome === "aborted" ? undefined : outcome;
   assert.equal(readAgentRunTerminalOutcome(dispatchResult), expected);
   const run = runOpenClawVoiceTurn({
     api: { config: {}, runtime: {
@@ -63,8 +65,19 @@ assert.equal(exceedsLimit(sanitize("x".repeat(513)), 512), true);
 assert.equal(exceedsLimit(sanitize("x".repeat(512)), 512), false);
 assert.equal(exceedsLimit(sanitize("🙂".repeat(512)), 512), false);
 assert.equal(exceedsLimit(sanitize("🙂".repeat(513)), 512), true);
-// Compare accepted/rejected plans against the actual gateway renderer,
-// including invisible Unicode expansion and ordinary astral/text rooms.
+// v2026.11.10 src/infra/exec-approval-text-sanitize.ts and installed 12.6
+// normalize U+2028/U+2029 to newlines. In 12.13/16 they remain visible escapes.
+// Assert that contract explicitly, including the 512-codepoint boundary.
+for (const point of [0x2028, 0x2029]) {
+  const separator = String.fromCodePoint(point);
+  assert.equal(sanitize(separator), legacySdk ? "\n" : `\\u{${point.toString(16)}}`);
+  assert.equal(exceedsLimit(sanitize(separator.repeat(64)), 512), false);
+  assert.equal(exceedsLimit(sanitize(separator.repeat(65)), 512), !legacySdk);
+}
+// Compare plans against the actual gateway renderer, including invisible Unicode
+// expansion and ordinary astral/text rooms. The product deliberately retains the
+// newer conservative limit even on hosts that normalize Unicode separators.
+let conservativeRejections = 0;
 const { registerSetupAgent } = await import("../../src/setup-agent.mjs");
 let setupTool;
 registerSetupAgent({ on() {}, registerTool(factory) {
@@ -92,13 +105,28 @@ for (const point of codepoints) for (const repetitions of [1, 50, 100]) {
   const location = String.fromCodePoint(point).repeat(repetitions);
   if (location.length > 100) continue;
   const expected = base.approval.replace(JSON.stringify("Test room"), JSON.stringify(location));
-  const overflow = exceedsLimit(sanitize(expected), 512);
+  const rendered = sanitize(expected);
+  let overflow = exceedsLimit(rendered, 512);
+  if (point === 0x2028 || point === 0x2029) {
+    const escaped = expected.replace(/[\u2028\u2029]/g,
+      char => `\\u{${char.codePointAt(0).toString(16)}}`);
+    assert.equal(rendered, legacySdk ? expected.replace(/[\u2028\u2029]/g, "\n") : escaped);
+    const conservativeOverflow = exceedsLimit(escaped, 512);
+    if (legacySdk && conservativeOverflow) {
+      assert.equal(overflow, false, "legacy renderer fits; product must still reject");
+      conservativeRejections++;
+    } else assert.equal(overflow, conservativeOverflow);
+    overflow = conservativeOverflow;
+  }
   if (overflow) await assert.rejects(invokeSetup({ ...planArgs, location }), /native approval display/);
   else {
     const planned = await invokeSetup({ ...planArgs, location });
+    assert.equal(planned.approval, expected);
     assert.equal(exceedsLimit(sanitize(planned.approval), 512), false);
   }
 }
+assert.equal(conservativeRejections, legacySdk ? 4 : 0,
+  "both legacy separators at 50/100 repetitions retain conservative rejection");
 let resolution;
 notify({ onResolution(value) { resolution = value; } }, "allow-once");
 assert.equal(resolution, "allow-once");
@@ -122,4 +150,4 @@ for (const registrationMode of ["tool-discovery", "full"]) {
   assert.equal(tool.name, "clawsat_setup");
   assert.deepEqual(hooks[0].opts.matcher, ["clawsat_setup"]);
 }
-console.log(JSON.parse(readFileSync(artifact + "/package.json", "utf8")).version);
+console.log(sdkVersion);
