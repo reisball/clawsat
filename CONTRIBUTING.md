@@ -42,7 +42,7 @@ Use OpenClaw's supported plugin SDK interfaces for routing, STT, dispatch and TT
 | Environment variable | Coverage |
 | --- | --- |
 | `OPENCLAW_TEST_SDK_ROOT` | Path to an OpenClaw package directory. The account-start test uses its public registration and routing with device and playback doubles. It also runs if the package resolves normally. |
-| `CLAWSAT_OPENCLAW_ARTIFACTS` | JSON array of absolute paths to OpenClaw package directories. The agent test inspects version-specific bundled registrar, approval and rendering code. Use the checked 2026.12.13 layout for this fixture. |
+| `CLAWSAT_OPENCLAW_ARTIFACTS` | JSON array of absolute paths to OpenClaw package directories. The agent test inspects version-specific bundled registrar, approval and rendering code. The bundled-code fixture has been checked against the 2026.12.13 and 2026.12.16 layouts. |
 
 For a local 2026.12.13 package, replace both paths in this POSIX shell example.
 
@@ -61,6 +61,18 @@ $env:OPENCLAW_TEST_SDK_ROOT = 'C:\path\to\node_modules\openclaw'
 $env:CLAWSAT_OPENCLAW_ARTIFACTS = ConvertTo-Json -InputObject @($env:OPENCLAW_TEST_SDK_ROOT) -Compress
 npm.cmd test
 ```
+
+### Agent-outcome SDK compatibility
+
+ClawSat uses the public `GetReplyOptions.onAgentRunTerminalOutcome` callback and does not read the private dispatch-result symbol. Any callback value other than `completed` suppresses synthesis for that turn; later notifications cannot erase a non-success outcome. This includes the `aborted` value emitted by newer hosts. Dispatch rejection, delivery errors and the caller's abort signal remain independent checks.
+
+| OpenClaw | Evidence for this change |
+| --- | --- |
+| 2026.11.10 | Official versioned source declares the public callback. Release-package execution for this change is unverified. |
+| 2026.12.13 | Existing local SDK package: offline account registration/routing and agent-tool registrar/approval fixtures; public-callback adapter regressions. |
+| 2026.12.16 | Existing local SDK package: the same offline checks; installed dispatch/runner code forwards the callback and can report `aborted`. |
+
+The declared minimum stays 2026.11.10. A compatibility range is not evidence that every intermediate or future release was tested. The adapter regressions use controlled callbacks; the SDK fixtures do not run a real model or prove a complete live voice turn. No new hardware, audibility or native Windows run is implied by these checks.
 
 ### Platform coverage
 

@@ -2,7 +2,12 @@
 
 ## Unreleased
 
-No changes yet.
+Development version: 0.2.2. Planned tag: `v0.2.2`. Not published.
+
+### Changed
+
+- Use the public OpenClaw agent-outcome callback exclusively; remove the private dispatch-result symbol dependency (#51).
+- Suppress speech after newer hosts report an aborted run, including when final text was already collected.
 
 ## 0.2.1 — 2026-12-19
 

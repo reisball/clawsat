@@ -6,7 +6,6 @@ import { runVoiceTurn } from "./turn.mjs";
 export const channel = "clawsat";
 const maxReplyChars = 8_000;
 const maxSpeechBytes = 8 * 1024 * 1024;
-const terminalOutcome = Symbol.for("openclaw.agentRunTerminalOutcome");
 
 const isId = (value) => typeof value === "string" && value.length > 0 && value.trim() === value;
 
@@ -106,7 +105,9 @@ export async function runOpenClawVoiceTurn({
         assertAuthority: assertCurrent,
         replyOptions: {
           abortSignal: signal,
-          onAgentRunTerminalOutcome(outcome) { if (outcome === "failed") failed = true; },
+          // Newer hosts also report "aborted". Only completion is success;
+          // retain any prior non-success across later callback notifications.
+          onAgentRunTerminalOutcome(outcome) { if (outcome !== "completed") failed = true; },
         },
         delivery: {
           onError() { failed = true; },
@@ -126,8 +127,7 @@ export async function runOpenClawVoiceTurn({
           },
         },
       }), signal);
-      if (failed || !result?.dispatched || result.admission?.kind !== "dispatch" ||
-          result.dispatchResult?.[terminalOutcome] === "failed") {
+      if (failed || !result?.dispatched || result.admission?.kind !== "dispatch") {
         throw new Error("OpenClaw reply dispatch failed");
       }
       if (size > maxReplyChars) throw new RangeError("OpenClaw reply exceeds speech limit");
