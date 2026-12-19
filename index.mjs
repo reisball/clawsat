@@ -1,6 +1,7 @@
 import { isIPv4 } from "node:net";
 import { defineChannelPluginEntry } from "openclaw/plugin-sdk/channel-core";
 import { resolveAgentRoute } from "openclaw/plugin-sdk/routing";
+import { readAgentRunTerminalOutcome } from "openclaw/plugin-sdk/channel-inbound";
 import { synthesizeSpeech } from "openclaw/plugin-sdk/tts-runtime";
 import { runOpenClawVoiceTurn, channel } from "./src/openclaw-turn.mjs";
 import { runNativeDevice } from "./src/native.mjs";
@@ -105,7 +106,7 @@ const plugin = {
         },
         runTurn({ pcm, signal, turnId, onTranscript }) {
           return runOpenClawVoiceTurn({
-            api: { config: ctx.cfg, runtime: pluginRuntime }, synthesizeSpeech, accountId, route, pcm, signal, onTranscript, voicePrompt: device.voicePrompt, location: device.location,
+            api: { config: ctx.cfg, runtime: pluginRuntime }, synthesizeSpeech, readAgentRunTerminalOutcome, accountId, route, pcm, signal, onTranscript, voicePrompt: device.voicePrompt, location: device.location,
             ctxPayload: { SessionKey: route.sessionKey, SenderId: device.id, From: channel + ":" + device.id,
               To: channel + ":" + accountId, MessageSid: turnId, Timestamp: Date.now() },
           });

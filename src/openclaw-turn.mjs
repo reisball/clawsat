@@ -6,7 +6,6 @@ import { runVoiceTurn } from "./turn.mjs";
 export const channel = "clawsat";
 const maxReplyChars = 8_000;
 const maxSpeechBytes = 8 * 1024 * 1024;
-const terminalOutcome = Symbol.for("openclaw.agentRunTerminalOutcome");
 
 const isId = (value) => typeof value === "string" && value.length > 0 && value.trim() === value;
 
@@ -50,7 +49,7 @@ function isEmptyCapture(decision) {
 // Call only after transport admission. Route and context must come from
 // the host, never from the satellite. The host owns the speech configuration.
 export async function runOpenClawVoiceTurn({
-  api, synthesizeSpeech, accountId, route, ctxPayload, pcm, signal, onTranscript, voicePrompt, location,
+  api, synthesizeSpeech, readAgentRunTerminalOutcome, accountId, route, ctxPayload, pcm, signal, onTranscript, voicePrompt, location,
 }) {
   const resolvedRoute = route && { ...route };
   if (!isId(accountId) || !isId(resolvedRoute?.agentId) || !isId(resolvedRoute?.sessionKey) ||
@@ -106,7 +105,9 @@ export async function runOpenClawVoiceTurn({
         assertAuthority: assertCurrent,
         replyOptions: {
           abortSignal: signal,
-          onAgentRunTerminalOutcome(outcome) { if (outcome === "failed") failed = true; },
+          // Hosts including 2026.12.13 and .16 also report "aborted". Only completion is success;
+          // retain any prior non-success across later callback notifications.
+          onAgentRunTerminalOutcome(outcome) { if (outcome !== "completed") failed = true; },
         },
         delivery: {
           onError() { failed = true; },
@@ -126,8 +127,10 @@ export async function runOpenClawVoiceTurn({
           },
         },
       }), signal);
-      if (failed || !result?.dispatched || result.admission?.kind !== "dispatch" ||
-          result.dispatchResult?.[terminalOutcome] === "failed") {
+      // The public reader also sees recovery failures that do not notify the callback.
+      const settledOutcome = readAgentRunTerminalOutcome(result?.dispatchResult);
+      if (settledOutcome !== undefined && settledOutcome !== "completed") failed = true;
+      if (failed || !result?.dispatched || result.admission?.kind !== "dispatch") {
         throw new Error("OpenClaw reply dispatch failed");
       }
       if (size > maxReplyChars) throw new RangeError("OpenClaw reply exceeds speech limit");

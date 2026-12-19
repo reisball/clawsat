@@ -24,6 +24,39 @@ test("actual SDK channel entry registers agent setup in full and tool-discovery 
           return { shortCircuit: true, url: pathToFileURL(paths.get(specifier)).href };
         return next(specifier, ctx);
       } });
+      const { readAgentRunTerminalOutcome } = await import("openclaw/plugin-sdk/channel-inbound");
+      const { runOpenClawVoiceTurn } = await import("./src/openclaw-turn.mjs");
+      assert.equal(typeof readAgentRunTerminalOutcome, "function");
+      // Synthetic host annotations exercise the real public reader, not a local replacement.
+      // Only this fixture knows the host's annotation; production code imports the accessor.
+      for (const outcome of ["failed", "aborted", "completed", undefined]) {
+        let spoke = false;
+        const dispatchResult = outcome === undefined ? { commandReply: true } :
+          { [Symbol.for("openclaw.agentRunTerminalOutcome")]: outcome };
+        const run = runOpenClawVoiceTurn({
+          api: { config: {}, runtime: {
+            mediaUnderstanding: { async transcribeAudioFile() { return { text: "fixture" }; } },
+            channel: { inbound: { async dispatch(input) {
+              await input.delivery.deliver({ text: "fixture reply" }, { kind: "final" });
+              if (outcome !== undefined) input.replyOptions.onAgentRunTerminalOutcome("completed");
+              return { dispatched: true, admission: { kind: "dispatch" }, dispatchResult };
+            } } },
+          } },
+          accountId: "test", route: { agentId: "test", accountId: "test", channel: "clawsat",
+            sessionKey: "agent:test:clawsat:direct:fixture" },
+          ctxPayload: { SessionKey: "agent:test:clawsat:direct:fixture" }, pcm: Buffer.alloc(64),
+          readAgentRunTerminalOutcome,
+          async synthesizeSpeech() { spoke = true; return { success: true, outputFormat: "wav",
+            fileExtension: ".wav", audioBuffer: Buffer.from("fixture") }; },
+        });
+        if (outcome === "failed" || outcome === "aborted") {
+          await assert.rejects(run, /dispatch failed/);
+          assert.equal(spoke, false);
+        } else {
+          assert.equal((await run).kind, "audio");
+          assert.equal(spoke, true);
+        }
+      }
       const { default: entry } = await import("./index.mjs");
       const manifest = JSON.parse(readFileSync("./openclaw.plugin.json", "utf8"));
       // Evaluate the unmodified installed registerTool body and its actual name

@@ -48,7 +48,7 @@ function fixture() {
     calls.push("tts");
     return { success: true, outputFormat: "mp3", fileExtension: ".mp3", audioBuffer: Buffer.from("bytes") };
   }
-  return { params: { api, accountId: "lab", route, ctxPayload, pcm, synthesizeSpeech },
+  return { params: { api, accountId: "lab", route, ctxPayload, pcm, synthesizeSpeech, readAgentRunTerminalOutcome: result => result?.fixtureOutcome },
     calls, get file() { return file; } };
 }
 
@@ -136,7 +136,7 @@ test("distinguishes quiet capture from omitted transcription", async () => {
   await assert.rejects(runOpenClawVoiceTurn(fx.params), /transcription/);
 });
 
-for (const cause of ["dropped", "terminal", "terminal-result", "delivery", "block-error"]) {
+for (const cause of ["dropped", "terminal", "delivery", "block-error"]) {
   test(`discards collected text on ${cause}`, async () => {
     const fx = fixture();
     fx.params.api.runtime.channel.inbound.dispatch = async (input) => {
@@ -144,15 +144,81 @@ for (const cause of ["dropped", "terminal", "terminal-result", "delivery", "bloc
       if (cause === "terminal") input.replyOptions?.onAgentRunTerminalOutcome?.("failed");
       if (cause === "delivery") input.delivery.onError?.(new Error("fixture failure"));
       if (cause === "block-error") await input.delivery.deliver({ isError: true }, { kind: "block" });
-      return { dispatched: cause !== "dropped", admission: { kind: "dispatch" },
-        dispatchResult: cause === "terminal-result" ? {
-          [Symbol.for("openclaw.agentRunTerminalOutcome")]: "failed",
-        } : undefined };
+      return { dispatched: cause !== "dropped", admission: { kind: "dispatch" } };
     };
     await assert.rejects(runOpenClawVoiceTurn(fx.params), /dispatch failed/);
     assert.deepEqual(fx.calls, ["stt"]);
   });
 }
+
+for (const outcome of ["failed", "aborted"]) {
+  for (const timing of ["before", "after"]) {
+    test(`public ${outcome} outcome ${timing} final text prevents synthesis`, async () => {
+      const fx = fixture();
+      fx.params.api.runtime.channel.inbound.dispatch = async (input) => {
+        if (timing === "before") input.replyOptions.onAgentRunTerminalOutcome(outcome);
+        await input.delivery.deliver({ text: "sample reply" }, { kind: "final" });
+        if (timing === "after") input.replyOptions.onAgentRunTerminalOutcome(outcome);
+        // A later completion must not erase a previously observed failure.
+        input.replyOptions.onAgentRunTerminalOutcome("completed");
+        return { dispatched: true, admission: { kind: "dispatch" } };
+      };
+      await assert.rejects(runOpenClawVoiceTurn(fx.params), /dispatch failed/);
+      assert.deepEqual(fx.calls, ["stt"]);
+    });
+  }
+}
+
+test("public completion succeeds through the settled outcome reader", async () => {
+  const fx = fixture();
+  fx.params.api.runtime.channel.inbound.dispatch = async (input) => {
+    await input.delivery.deliver({ text: "sample reply" }, { kind: "final" });
+    input.replyOptions.onAgentRunTerminalOutcome("completed");
+    return { dispatched: true, admission: { kind: "dispatch" },
+      dispatchResult: { fixtureOutcome: "completed" } };
+  };
+  assert.equal((await runOpenClawVoiceTurn(fx.params)).kind, "audio");
+  assert.deepEqual(fx.calls, ["stt", "tts"]);
+});
+
+for (const outcome of ["failed", "aborted"]) {
+  for (const callback of [false, true]) {
+    test(`settled ${outcome} suppresses synthesis with prior completion callback=${callback}`, async () => {
+      const fx = fixture();
+      fx.params.api.runtime.channel.inbound.dispatch = async (input) => {
+        await input.delivery.deliver({ text: "sample reply" }, { kind: "final" });
+        if (callback) input.replyOptions.onAgentRunTerminalOutcome("completed");
+        return { dispatched: true, admission: { kind: "dispatch" },
+          dispatchResult: { fixtureOutcome: outcome } };
+      };
+      await assert.rejects(runOpenClawVoiceTurn(fx.params), /dispatch failed/);
+      assert.deepEqual(fx.calls, ["stt"]);
+    });
+  }
+}
+
+for (const outcome of ["unknown", undefined]) {
+  test(`unrecognized callback outcome ${String(outcome)} prevents synthesis`, async () => {
+    const fx = fixture();
+    fx.params.api.runtime.channel.inbound.dispatch = async (input) => {
+      await input.delivery.deliver({ text: "sample reply" }, { kind: "final" });
+      input.replyOptions.onAgentRunTerminalOutcome(outcome);
+      return { dispatched: true, admission: { kind: "dispatch" } };
+    };
+    await assert.rejects(runOpenClawVoiceTurn(fx.params), /dispatch failed/);
+    assert.deepEqual(fx.calls, ["stt"]);
+  });
+}
+
+test("successful command reply without agent callback or outcome remains speakable", async () => {
+  const fx = fixture();
+  fx.params.api.runtime.channel.inbound.dispatch = async (input) => {
+    await input.delivery.deliver({ text: "sample reply" }, { kind: "final" });
+    return { dispatched: true, admission: { kind: "dispatch" }, dispatchResult: { commandReply: true } };
+  };
+  assert.equal((await runOpenClawVoiceTurn(fx.params)).kind, "audio");
+  assert.deepEqual(fx.calls, ["stt", "tts"]);
+});
 
 test("speaks exactly 8000 trimmed characters, excluding notices", async () => {
   const fx = fixture();
