@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 
 // Optional locally, mandatory when CI supplies its installed package list.
 // Every requested package runs separately; unsupported layouts fail, never skip.
@@ -21,7 +22,8 @@ test("actual SDK channel entry registers agent setup in full and tool-discovery 
       });
       assert.ifError(run.error);
       assert.equal(run.status, 0, run.stderr);
-      assert.match(run.stdout, /2026\./);
+      const expectedVersion = JSON.parse(readFileSync(join(artifact, "package.json"), "utf8")).version;
+      assert.equal(run.stdout.trim(), expectedVersion);
       console.log("SDK entry registration:", run.stdout.trim());
     });
   }
