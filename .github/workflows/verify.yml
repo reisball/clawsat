@@ -1,0 +1,50 @@
+name: Verify
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: verify-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Validate source syntax
+        run: |
+          node --check index.mjs
+          find src scripts test -name '*.mjs' -print0 | xargs -0 -n1 node --check
+      - name: Check packaged documentation, examples and metadata
+        run: node --test test/package.test.mjs
+      - name: Build local archive
+        run: npm pack
+
+  minimum:
+    uses: ./.github/workflows/sdk.yml
+    with:
+      sdk: "2026.11.10"
+
+  stable:
+    uses: ./.github/workflows/sdk.yml
+
+  stable-node26:
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/sdk.yml
+    with:
+      node: 26

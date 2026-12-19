@@ -31,7 +31,8 @@
     "test": "node --test",
     "prepare": "node scripts/prepare-onboarding-sdk.mjs",
     "prepack": "node scripts/prepare-onboarding-sdk.mjs",
-    "pretest": "node scripts/prepare-onboarding-sdk.mjs"
+    "pretest": "node scripts/prepare-onboarding-sdk.mjs",
+    "verify:installed": "node scripts/smoke-installed-package.mjs"
   },
   "dependencies": {
     "esphome-client": "2.1.0"

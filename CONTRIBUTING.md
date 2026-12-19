@@ -62,6 +62,34 @@ $env:CLAWSAT_OPENCLAW_ARTIFACTS = ConvertTo-Json -InputObject @($env:OPENCLAW_TE
 npm.cmd test
 ```
 
+### GitHub CI and ongoing SDK checks
+
+ClawSat follows the [Fluxer plugin CI structure](https://github.com/reisball/fluxer-for-openclaw/tree/main/.github/workflows), with JavaScript and audio checks instead of a TypeScript build.
+
+| Trigger | Checks |
+| --- | --- |
+| Pull request | Source syntax; packed documentation, JSON examples and version metadata; full tests and native installed-package discovery with OpenClaw 2026.11.10 and pinned stable 2026.12.16 on Node 24 |
+| Push to `main` | All PR checks, plus pinned stable on Node 26 |
+| Daily at 04:23 UTC or manual dispatch | Full tests and installed-package discovery against the resolved npm tags `latest`, `extended-stable` and `beta` |
+
+See [Verify](.github/workflows/verify.yml), the reusable [SDK workflow](.github/workflows/sdk.yml) and [Daily OpenClaw compatibility](.github/workflows/sdk-daily.yml). Every SDK lane installs FFmpeg, supplies both SDK test variables, requires passing tests with zero skips and records the actual SDK and Node versions in its job summary. An unavailable npm tag or unrecognized host fixture fails the lane; it is not silently treated as a successful compatibility check.
+
+SDK packages are installed outside the checkout with lifecycle scripts disabled. The installer smoke builds ClawSat from the current source, not a published ClawSat release. It uses a disposable state/profile and never starts a Gateway or contacts a satellite or model. Runtime dependency installation may use the npm registry. A green run verifies the checked paths, not live pairing, approvals, firmware or audible playback.
+
+To reproduce a matrix lane, use its exact recorded OpenClaw version and a Node version supported by that host. Install FFmpeg, run `npm ci`, then install the SDK outside the checkout:
+
+```sh
+sdk_dir=$(mktemp -d)
+npm install --prefix "$sdk_dir" --ignore-scripts --no-save --no-package-lock "openclaw@2026.12.16"
+export OPENCLAW_TEST_SDK_ROOT="$sdk_dir/node_modules/openclaw"
+export CLAWSAT_OPENCLAW_ARTIFACTS="[\"$OPENCLAW_TEST_SDK_ROOT\"]"
+ln -s "$OPENCLAW_TEST_SDK_ROOT" node_modules/openclaw
+npm test -- --test-reporter=tap
+npm run verify:installed
+```
+
+Remove only the SDK symlink and temporary SDK directory created for your own test after it finishes. Daily tracking detects upstream changes; it does not automatically change supported versions or publish a release. [Dependabot](.github/dependabot.yml) proposes weekly npm and GitHub Actions updates. Review dependency and SDK compatibility before merging those updates. Actions are pinned to immutable commits, workflows have read-only repository permissions and time limits, and superseded runs are cancelled. No workflow publishes packages, tags or deployments.
+
 ### Agent-outcome SDK compatibility
 
 ClawSat uses the public `GetReplyOptions.onAgentRunTerminalOutcome` callback and the public `readAgentRunTerminalOutcome` export from `openclaw/plugin-sdk/channel-inbound`. It never reads the private symbol directly. Any callback value other than `completed` suppresses synthesis for that turn; later notifications cannot erase a non-success outcome. This includes the `aborted` value emitted by both checked 2026.12.x packages. Dispatch rejection, delivery errors and the caller's abort signal remain independent checks.

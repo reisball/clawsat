@@ -4,6 +4,10 @@
 
 Development version: 0.2.2. Planned tag: `v0.2.2`. Not published.
 
+### Added
+
+- GitHub CI for pull requests and `main`, SDK compatibility against the minimum and pinned stable hosts, daily tracking of current npm tags, local archive installation smoke checks and weekly dependency-update PRs (#53).
+
 ### Changed
 
 - Use the public OpenClaw agent-outcome callback and settled-outcome reader; remove the direct private dispatch-result symbol dependency (#51).
