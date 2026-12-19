@@ -1,0 +1,57 @@
+name: OpenClaw SDK
+
+on:
+  workflow_call:
+    inputs:
+      node:
+        type: number
+        default: 24
+      sdk:
+        type: string
+        default: "2026.12.16"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: OpenClaw ${{ inputs.sdk }} on Node ${{ inputs.node }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ inputs.node }}
+          cache: npm
+      - run: npm ci
+      - name: Install audio tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Install isolated SDK and record resolved version
+        env:
+          SDK: ${{ inputs.sdk }}
+        run: |
+          sdk_dir="$RUNNER_TEMP/clawsat-sdk"
+          npm install --prefix "$sdk_dir" --ignore-scripts --no-audit --no-fund --no-package-lock --no-save "openclaw@$SDK"
+          sdk_root="$sdk_dir/node_modules/openclaw"
+          ln -s "$sdk_root" node_modules/openclaw
+          export OPENCLAW_TEST_SDK_ROOT="$sdk_root"
+          node --input-type=module <<'JS'
+          import { appendFileSync, readFileSync } from "node:fs";
+          const root = process.env.OPENCLAW_TEST_SDK_ROOT;
+          const { version } = JSON.parse(readFileSync(root + "/package.json", "utf8"));
+          appendFileSync(process.env.GITHUB_ENV, `OPENCLAW_TEST_SDK_ROOT=${root}\nCLAWSAT_OPENCLAW_ARTIFACTS=${JSON.stringify([root])}\n`);
+          appendFileSync(process.env.GITHUB_STEP_SUMMARY, `OpenClaw ${process.env.SDK} → ${version}; Node ${process.version}\n`);
+          JS
+      - name: Run full SDK and audio suite without skips
+        run: |
+          npm test -- --test-reporter=tap | tee "$RUNNER_TEMP/clawsat-tests.tap"
+          grep -Eq '^# pass [1-9][0-9]*$' "$RUNNER_TEMP/clawsat-tests.tap" || { echo '::error::No passing SDK tests'; exit 1; }
+          grep -Fxq '# skipped 0' "$RUNNER_TEMP/clawsat-tests.tap" || { echo '::error::SDK tests must not be skipped'; exit 1; }
+      - name: Build local archive and verify native installed-plugin discovery
+        run: npm run verify:installed
