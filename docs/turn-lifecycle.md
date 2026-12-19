@@ -7,7 +7,7 @@ A voice turn begins when the satellite requests audio capture. The protocol can 
 ## Follow one turn
 
 1. **Connect.** The Gateway resolves a distinct route per configured device. Each device has its own encrypted Native API connection, Assist subscription and retry delay.
-2. **Capture.** One request is active per connection. Duplicate starts during an active turn are ignored. ClawSat receives PCM frames in wire order and stops at [the recording limits](voice-and-recording.md#tune-the-microphone).
+2. **Capture.** One request is active per connection. Duplicate starts during an active turn are ignored. After cancellation or timeout, a new start receives a Native API error response while earlier processing is still settling; it is not queued. ClawSat receives PCM frames in wire order and stops at [the recording limits](voice-and-recording.md#tune-the-microphone).
 3. **Transcribe and reply.** A temporary WAV goes to OpenClaw STT. Empty input stops before dispatch. The agent receives the transcript in the configured session. Only final reply text goes to TTS. Empty replies produce no audio.
 4. **Deliver.** Local playback publishes an in-memory WAV and sends its URL to the Voice PE. A new accepted start revokes the previous clip. [HTTP output](http-audio.md) sends one POST and follows the receiver's job status. [MusicCast](musiccast.md) publishes a speaker-specific WAV, starts DLNA playback and watches the transport until it stops.
 5. **Finish.** ClawSat logs `turn.ended` with the turn ID and outcome. Local `sent` means the URL was issued. A listener must check actual sound.
@@ -27,14 +27,14 @@ Once capture finishes, a 90-second response timer covers normal processing. HTTP
 
 ## Disconnect and shutdown
 
-Cancellation, timeout or disconnect ends the active protocol turn immediately. ClawSat retains the processing promise for every unfinished turn, including previously cancelled turns. It observes late failures and prevents stale results from publishing local audio.
+Cancellation, timeout or disconnect ends the active protocol turn immediately, but does not release its processing slot. Each device permits at most one unfinished processing operation. A new request is accepted only after the underlying operation actually resolves or rejects; a sibling device remains independent. ClawSat retains the processing promise for every unfinished turn, including previously cancelled turns. It observes late failures and prevents stale results from publishing local audio.
 
 On detach the connection stops accepting input and exposes one shared promise for cleanup before invoking abort handlers or diagnostics. A callback that triggers another detach waits on the same work. Diagnostic exceptions cannot interrupt cleanup. Reconnect waits for the old connection's work to finish. Account shutdown also closes the playback server.
 
-There is no fixed grace period. A provider that ignores its timeout and never settles can block reconnect or shutdown. Check provider timeouts when the delay exceeds the [normal reconnect schedule](diagnostics.md#reconnect-timing).
+There is no fixed grace period. A provider that ignores its timeout and never settles can block new turns on that device, reconnect or shutdown. Check provider timeouts when the delay exceeds the [normal reconnect schedule](diagnostics.md#reconnect-timing).
 
 ## Offline regression coverage
 
-After `npm ci`, run `npm test`. For a focused strict rejection check, use `node --unhandled-rejections=strict --test test/satellite.test.mjs`. Fixtures hold transcription, dispatch, synthesis, encoding and HTTP output open while testing cancellation, timeouts, disconnect and shutdown. Tests also cover late failures, multiple old turns, reentrant cleanup, temporary files and reconnect ordering. FFmpeg and loopback HTTP checks exercise aborts and time limits without a satellite.
+After `npm ci`, run `npm test`. For a focused strict rejection check, use `node --unhandled-rejections=strict --test test/satellite.test.mjs`. Fixtures hold transcription, dispatch, synthesis, encoding and HTTP output open while testing cancellation, timeouts, disconnect and shutdown. Tests also cover late failures, refusal while old work remains pending, independent sibling devices, reentrant cleanup, temporary files and reconnect ordering. FFmpeg and loopback HTTP checks exercise aborts and time limits without a satellite.
 
 [Developer checks](https://github.com/reisball/clawsat/blob/main/CONTRIBUTING.md) · [Hardware checks](diagnostics.md#automated-tests-and-hardware-checks)

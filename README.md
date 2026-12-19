@@ -77,7 +77,7 @@ openclaw plugins install ./reisball-clawsat-0.2.0.tgz
 
 Already have the device's Noise key? Use the [manual configuration example](docs/setup.md#use-an-existing-noise-key) and [agent binding](docs/setup.md#3-select-an-agent).
 
-For an installed plugin, use the guides in its `docs/` directory. The [versioned 0.2.0 guides](https://github.com/reisball/clawsat/tree/v0.2.0/docs) match this release.
+For an installed plugin, use the guides in its `docs/` directory. For the published 0.2.0 release, use the [versioned guides](https://github.com/reisball/clawsat/tree/v0.2.0/docs).
 
 Explore [voice and recording](docs/voice-and-recording.md), [turn cancellation](docs/turn-lifecycle.md) and [diagnostics](docs/diagnostics.md).
 
@@ -93,10 +93,10 @@ npm test
 npm pack
 ```
 
-Install the locally built archive on the Gateway.
+Install the locally built archive on the Gateway. Version 0.2.1 is unreleased.
 
 ```sh
-openclaw plugins install ./reisball-clawsat-0.2.0.tgz
+openclaw plugins install ./reisball-clawsat-0.2.1.tgz
 ```
 
 Continue with [your first device](docs/setup.md). See the [developer guide](https://github.com/reisball/clawsat/blob/main/CONTRIBUTING.md) for SDK tests and platform limits.

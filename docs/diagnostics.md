@@ -11,7 +11,7 @@ Start with the last observable event for the affected device. A successful conne
 | The account never starts | Run `openclaw config validate`. Check plugin and channel enablement, distinct device routes, usable credentials and, for Voice PE or MusicCast, a free playback port. |
 | One device is missing | Look for [credential warnings](#unavailable-device-credentials). Check the Gateway service environment and selected profile. |
 | `device.connect_failed` or `device.refused` | Match the [connection reason](#safe-connection-failure-reasons) to the device address, hostname, Noise key or API capabilities. |
-| `device.connected` without `turn.started` | Check [Assist ownership](#connection-is-not-assist-ownership), the wake word and microphone. |
+| `device.connected` without `turn.started` | After a cancellation/timeout, earlier provider work may still hold the processing slot; new starts are refused until it settles. Otherwise check [Assist ownership](#connection-is-not-assist-ownership), the wake word and microphone. |
 | `turn.ended` with `empty-input` | Try a clear phrase. Check the [recording settings](voice-and-recording.md#tune-the-microphone) and STT configuration. |
 | `turn.ended` with `empty-reply` | Check the selected agent and whether it returned final text suitable for speech. |
 | `turn.ended` with `failed` | Check STT, agent dispatch, TTS, FFmpeg and [duration limits](voice-and-recording.md#local-reply-duration). The event alone cannot identify the failing stage. |
