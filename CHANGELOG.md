@@ -2,17 +2,32 @@
 
 ## Unreleased
 
-Development version: 0.2.2. Planned tag: `v0.2.2`. Not published.
+No changes yet.
 
-### Added
+## 0.2.2 — 2026-12-20
 
-- GitHub CI for pull requests and `main`, SDK compatibility against the minimum and pinned stable hosts, daily tracking of current npm tags, local archive installation smoke checks and weekly dependency-update PRs (#53).
+A public-SDK compatibility and automated-verification update. This release builds on the 0.2 series' agent-guided satellite setup, per-device Yamaha MusicCast playback and HTTP-only output.
 
 ### Changed
 
-- Use the public OpenClaw agent-outcome callback and settled-outcome reader; remove the direct private dispatch-result symbol dependency (#51).
-- Suppress speech when the public callback reports a failed or aborted run, including when final text was already collected. Both checked 2026.12.x packages report aborted outcomes.
-- Read settled recovery failures through the public SDK accessor, including failures recorded after a completion callback. Preserve callback-less command replies.
+- Use OpenClaw's public agent-outcome callback and settled-outcome reader instead of directly reading a private dispatch-result symbol (#51).
+- Suppress speech after a reported failure or abort, including after final reply text has already been collected. Detect settled recovery failures even when the host previously reported completion; keep successful callback-less command replies working.
+- Record OpenClaw 2026.12.16 as the package build/verification version; keep the declared minimum plugin API at 2026.11.10.
+- Use rendered GitHub file links in the packaged README so documentation opens correctly from ClawHub.
+
+### Added
+
+- GitHub Actions checks for pull requests and `main`: source syntax, packaged documentation and examples, audio conversion, complete SDK-backed tests and native installation of the locally built archive (#53).
+- Minimum and pinned-stable SDK lanes, an additional Node 26 lane on `main`, and daily/manual compatibility checks against npm `latest`, `extended-stable` and `beta`. Jobs record the exact resolved versions and fail on skipped SDK tests.
+- Weekly Dependabot update proposals for npm dependencies and GitHub Actions.
+
+### Upgrading
+
+Update without re-pairing working satellites or changing device IDs, credential references, agent bindings or output settings. See the [upgrade guide](docs/migration.md). No new firmware is required. Existing MusicCast playback restrictions are unchanged; this release does not add interruption/resume for arbitrary sources or grouped speakers.
+
+### Validation
+
+The full offline suite passes 409 tests without skips on OpenClaw 2026.11.10, 2026.11.33, 2026.12.16 and 2026.12.18-beta.2. CI verifies native installed-plugin discovery, the setup command and tool registration; pinned stable also passes on Node 26. The candidate was additionally checked in isolation on a beta host, including existing device-configuration validation, a synthetic spoken-audio STT/TTS roundtrip and WAV conversion. These checks do not prove live agent responses, pairing or audible playback after upgrade. No new native Windows or hardware hearing test is claimed. See [SDK compatibility evidence](https://github.com/reisball/clawsat/blob/main/CONTRIBUTING.md#agent-outcome-sdk-compatibility).
 
 ## 0.2.1 — 2026-12-19
 
