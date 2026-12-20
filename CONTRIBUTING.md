@@ -35,7 +35,7 @@ Use `npm pack` to build a local installable archive. Inspect the contents before
 
 ## Tests and compatibility
 
-Use OpenClaw's supported plugin SDK interfaces for routing, STT, dispatch and TTS. The [package](package.json) declares plugin API 2026.11.10 or later and records 2026.12.13 as the build version. Record the exact versions you test and any gaps.
+Use OpenClaw's supported plugin SDK interfaces for routing, STT, dispatch and TTS. The [package](package.json) declares plugin API 2026.11.10 or later and records 2026.12.16 as the build version. Record the exact versions you test and any gaps.
 
 `npm test` runs Node's test runner. Add focused regression cases for the affected failure, cancellation, reconnect, routing or credential paths. Include the following optional checks when an appropriate local OpenClaw package is available.
 
@@ -96,10 +96,11 @@ ClawSat uses the public `GetReplyOptions.onAgentRunTerminalOutcome` callback and
 
 | OpenClaw | Evidence for this change |
 | --- | --- |
-| [2026.11.10 SDK export](https://github.com/openclaw/openclaw/blob/v2026.11.10/src/plugin-sdk/channel-inbound.ts#L56-L59) | Official versioned source declares the callback and exports the settled-outcome reader. Release-package execution for this change is unverified. |
+| [2026.11.10 SDK export](https://github.com/openclaw/openclaw/blob/v2026.11.10/src/plugin-sdk/channel-inbound.ts#L56-L59) | CI executes the full SDK-backed suite and native installed-package discovery against the published package. The legacy reader recognizes `completed` and `failed`; source links identify the public contract. |
+| 2026.11.33 | CI executes the full SDK-backed suite and native installed-package discovery. The outcome reader still uses the legacy status set; the Unicode renderer follows the newer contract. |
 | 2026.12.13 | Existing local SDK package: offline account registration/routing and agent-tool registrar/approval fixtures; installed dispatch/runner code forwards the callback and can report `aborted`. |
-| 2026.12.16 | Existing local SDK package: the same offline checks; installed dispatch/runner code forwards the callback and can report `aborted`. |
-| [2026.12.18-beta.2 SDK export](https://github.com/openclaw/openclaw/blob/v2026.12.18-beta.2/src/plugin-sdk/channel-inbound.ts#L65-L68) | Official versioned source forwards the callback, including `aborted`, and exports the settled-outcome reader. Release-package execution is unverified. |
+| 2026.12.16 | CI executes the full SDK-backed suite and native installed-package discovery on Node 24 and 26; the public reader and callback include aborted outcomes. |
+| [2026.12.18-beta.2 SDK export](https://github.com/openclaw/openclaw/blob/v2026.12.18-beta.2/src/plugin-sdk/channel-inbound.ts#L65-L68) | CI executes the full SDK-backed suite and native installed-package discovery. An isolated beta-host check also validates the candidate configuration/import and synthetic speech conversion; this is not a live gateway hearing test. |
 
 The declared minimum stays 2026.11.10. A compatibility range is not evidence that every intermediate or future release was tested. The version-independent adapter regressions use controlled callbacks; the SDK fixtures do not run a real model or prove a complete live voice turn. No new hardware, audibility or native Windows run is implied by these checks.
 
