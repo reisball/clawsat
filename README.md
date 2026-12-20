@@ -52,10 +52,10 @@ If OpenClaw asks for capability consent, [review the requested capabilities](htt
 
 ### Install from an archive
 
-Alternatively, download [the v0.2.1 archive](https://github.com/reisball/clawsat/releases/download/v0.2.1/reisball-clawsat-0.2.1.tgz) and run this command in the download directory on the Gateway.
+Alternatively, download [the v0.2.2 archive](https://github.com/reisball/clawsat/releases/download/v0.2.2/reisball-clawsat-0.2.2.tgz) and run this command in the download directory on the Gateway.
 
 ```sh
-openclaw plugins install ./reisball-clawsat-0.2.1.tgz
+openclaw plugins install ./reisball-clawsat-0.2.2.tgz
 ```
 
 **Using v0.1.1?** Follow the [v0.1.1 setup guide](https://github.com/reisball/clawsat/blob/v0.1.1/docs/voice-pe-setup.md). Agent-guided setup, `--retry-provisioning`, MusicCast and HTTP-only operation without a local listener are available in 0.2.0. [Upgrade without re-pairing working devices](https://github.com/reisball/clawsat/blob/main/docs/migration.md).
@@ -77,7 +77,7 @@ openclaw plugins install ./reisball-clawsat-0.2.1.tgz
 
 Already have the device's Noise key? Use the [manual configuration example](https://github.com/reisball/clawsat/blob/main/docs/setup.md#use-an-existing-noise-key) and [agent binding](https://github.com/reisball/clawsat/blob/main/docs/setup.md#3-select-an-agent).
 
-For an installed plugin, use the guides in its `docs/` directory. For the published 0.2.1 release, use the [versioned guides](https://github.com/reisball/clawsat/tree/v0.2.1/docs).
+For an installed plugin, use the guides in its `docs/` directory. For the published 0.2.2 release, use the [versioned guides](https://github.com/reisball/clawsat/tree/v0.2.2/docs).
 
 Explore [voice and recording](https://github.com/reisball/clawsat/blob/main/docs/voice-and-recording.md), [turn cancellation](https://github.com/reisball/clawsat/blob/main/docs/turn-lifecycle.md) and [diagnostics](https://github.com/reisball/clawsat/blob/main/docs/diagnostics.md).
 
