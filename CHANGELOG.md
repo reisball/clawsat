@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-No changes yet.
+### Fixed
+
+- Correct the test-only agent-outcome contract classification for OpenClaw's November extended-stable patch line (#58). The daily check no longer treats 2026.11.34 as a modern outcome reader merely because its exact version was absent from a list. Add patch and release-boundary regressions; retain strict real-SDK assertions, zero-skip CI gates and unchanged runtime behavior.
 
 ## 0.2.2 — 2026-12-20
 

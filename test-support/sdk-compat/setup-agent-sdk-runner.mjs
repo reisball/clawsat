@@ -2,13 +2,13 @@ import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import { usesLegacyAgentOutcome } from "./sdk-contracts.mjs";
 const artifact = process.env.CLAWSAT_SDK_ARTIFACT;
 const sdkVersion = JSON.parse(readFileSync(artifact + "/package.json", "utf8")).version;
 // Verified legacy contracts only; unknown/newer SDKs retain the strict assertions.
 const legacyRenderer = ["2026.11.10", "2026.12.6"].includes(sdkVersion);
-// v2026.11.33 backports the newer renderer but retains completed/failed only:
-// https://github.com/openclaw/openclaw/blob/v2026.11.33/src/channels/turn/agent-run-terminal-outcome.ts
-const legacyOutcome = ["2026.11.10", "2026.11.33", "2026.12.6"].includes(sdkVersion);
+// Outcome and renderer contracts are separate on extended-stable.
+const legacyOutcome = usesLegacyAgentOutcome(sdkVersion);
 const sdkParent = pathToFileURL(artifact + "/package.json").href;
 registerHooks({ resolve(specifier, ctx, next) {
   if (specifier.startsWith("openclaw/plugin-sdk/"))
@@ -28,7 +28,8 @@ for (const outcome of ["failed", "aborted", "completed", undefined]) {
   // installed 2026.12.6 reader only recognize completed/failed. Tested
   // 2026.12.13/16 and newer SDKs must also recognize aborted.
   const expected = legacyOutcome && outcome === "aborted" ? undefined : outcome;
-  assert.equal(readAgentRunTerminalOutcome(dispatchResult), expected);
+  assert.equal(readAgentRunTerminalOutcome(dispatchResult), expected,
+    `OpenClaw ${sdkVersion}: ${String(outcome)} outcome contract`);
   const run = runOpenClawVoiceTurn({
     api: { config: {}, runtime: {
       mediaUnderstanding: { async transcribeAudioFile() { return { text: "fixture" }; } },
