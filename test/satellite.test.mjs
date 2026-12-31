@@ -655,3 +655,142 @@ for (const timestampGap of [false, true]) {
     assert.deepEqual(device.frames.slice(-2).map(([event]) => event), ["ERROR", "RUN_END"]);
   });
 }
+
+function conversationFixture(t, conversation, options = {}) {
+  const device = new Device();
+  const outcomes = [];
+  const calls = [];
+  const detach = attachSatellite({
+    client: device, events: VoiceAssistantEvent, conversation,
+    playback: { publish() { return { url: 'http://example.invalid/fixture.wav', revoke() {} }; } },
+    output: { id: 'voice_pe', satellite: true, async play() { return { audio: Buffer.from('wav') }; } },
+    async runTurn(params) { calls.push(params); return { kind: 'audio', replyText: 'reply' }; },
+    report(event, details) { if (event === 'turn.ended') outcomes.push(details.outcome); },
+    ...options,
+  });
+  t.after(detach);
+  return { device, outcomes, calls, detach,
+    async speak(id) {
+      device.start(id); device.capture(); await setImmediate();
+      return device.frames.filter(([name]) => name === 'INTENT_END').at(-1)?.[1];
+    },
+  };
+}
+
+for (const maxFollowUps of [0, 1, 3, 'unlimited']) {
+  test(`conversation permits exactly configured additional rounds: ${maxFollowUps}`, async t => {
+    const fx = conversationFixture(t, { enabled: true, maxFollowUps });
+    let id;
+    const rounds = maxFollowUps === 'unlimited' ? 8 : maxFollowUps + 1;
+    for (let n = 0; n < rounds; n++) {
+      const intent = await fx.speak(id);
+      assert.equal(intent.continue_conversation, maxFollowUps === 'unlimited' || n < maxFollowUps ? '1' : '0');
+      id = intent.conversation_id;
+    }
+    assert.equal(fx.calls.length, rounds);
+    assert.ok(fx.outcomes.every(outcome => outcome === 'sent'));
+  });
+}
+
+test('agent conversation end finishes the current spoken reply without rearming', async t => {
+  const fx = conversationFixture(t, { enabled: true, maxFollowUps: 'unlimited' }, {
+    async runTurn() { return { kind: 'audio', replyText: 'Goodbye', endConversation: true }; },
+  });
+  assert.equal((await fx.speak()).continue_conversation, '0');
+  assert.equal(fx.device.frames.filter(([name]) => name === 'TTS_END').length, 1);
+});
+
+test('follow-up waits for the firmware request; silence ends it without STT or another response', async t => {
+  const fx = conversationFixture(t, { enabled: true, idleTimeoutMs: 1000 });
+  const intent = await fx.speak();
+  assert.equal(fx.calls.length, 1, 'no proactive recording while audio plays');
+  fx.device.start(intent.conversation_id);
+  fx.device.emit('voiceAssistantAudio', { data: Buffer.alloc(32000) });
+  assert.equal(fx.calls.length, 1);
+  assert.equal(fx.outcomes.at(-1), 'empty-input');
+  assert.equal(fx.device.frames.filter(([name]) => name === 'TTS_END').length, 1);
+  assert.equal((await fx.speak(intent.conversation_id)).continue_conversation, '1', 'ended chain cannot spend old budget');
+});
+
+test('quiet timeout uses the configured duration instead of the legacy five-second shortcut', async t => {
+  const fx = conversationFixture(t, { enabled: true, idleTimeoutMs: 8000 });
+  const intent = await fx.speak();
+  fx.device.start(intent.conversation_id);
+  for (let n = 0; n < 5; n++) fx.device.emit('voiceAssistantAudio', { data: Buffer.alloc(32000) });
+  assert.equal(fx.outcomes.length, 1);
+  for (let n = 0; n < 3; n++) fx.device.emit('voiceAssistantAudio', { data: Buffer.alloc(32000) });
+  assert.equal(fx.outcomes.at(-1), 'empty-input');
+  assert.equal(fx.calls.length, 1);
+});
+
+test('a new wake or an unmatched conversation ID resets the finite budget', async t => {
+  const fx = conversationFixture(t, { enabled: true, maxFollowUps: 1 });
+  const first = await fx.speak();
+  assert.equal((await fx.speak(first.conversation_id)).continue_conversation, '0');
+  assert.equal((await fx.speak('unmatched')).continue_conversation, '1');
+  assert.equal((await fx.speak()).continue_conversation, '1');
+});
+
+test('disabling conversation mode retains legacy single follow-up behavior', async t => {
+  const fx = conversationFixture(t, { enabled: false, maxFollowUps: 'unlimited' }, { followUp: true });
+  const first = await fx.speak();
+  assert.equal(first.continue_conversation, '1');
+  assert.equal((await fx.speak(first.conversation_id)).continue_conversation, '0');
+});
+
+test('a cancelled capture drops the chain and does not reopen itself', async t => {
+  const fx = conversationFixture(t, { enabled: true, maxFollowUps: 1 });
+  const first = await fx.speak();
+  fx.device.start(first.conversation_id);
+  fx.device.emit('voiceAssistantRequest', { start: false });
+  assert.equal(fx.outcomes.at(-1), 'cancelled');
+  assert.equal(fx.calls.length, 1);
+  assert.equal((await fx.speak(first.conversation_id)).continue_conversation, '1');
+});
+
+test('follow-up silence expires by wall clock even when no audio frames arrive', async t => {
+  const fx = conversationFixture(t, { enabled: true, idleTimeoutMs: 1000 });
+  const intent = await fx.speak();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  fx.device.start(intent.conversation_id);
+  t.mock.timers.tick(1000);
+  assert.equal(fx.outcomes.at(-1), 'empty-input');
+  assert.equal(fx.calls.length, 1);
+  assert.equal(fx.device.frames.filter(([name]) => name === 'INTENT_END').at(-1)[1].continue_conversation, '0');
+});
+
+test('speech replaces follow-up idle deadline with the normal recording budget', async t => {
+  const fx = conversationFixture(t, { enabled: true, idleTimeoutMs: 1000 });
+  const intent = await fx.speak();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  fx.device.start(intent.conversation_id);
+  t.mock.timers.tick(900);
+  const speech = Buffer.alloc(3200);
+  for (let n = 0; n < speech.length; n += 2) speech.writeInt16LE(3000, n);
+  fx.device.emit('voiceAssistantAudio', { data: speech });
+  t.mock.timers.tick(200);
+  assert.equal(fx.calls.length, 1, 'speech did not get cut off by the idle deadline');
+  fx.device.emit('voiceAssistantAudio', { data: Buffer.alloc(22400) });
+  await setImmediate();
+  assert.equal(fx.calls.length, 2);
+});
+
+for (const kind of ['empty-input', 'empty-reply', 'failure']) {
+  test(`conversation ${kind} explicitly clears firmware continuation`, async t => {
+    let next = false;
+    const fx = conversationFixture(t, { enabled: true, maxFollowUps: 'unlimited' }, {
+      async runTurn() {
+        if (next) {
+          if (kind === 'failure') throw new Error('fixture');
+          return { kind };
+        }
+        next = true;
+        return { kind: 'audio', replyText: 'reply' };
+      },
+    });
+    const intent = await fx.speak();
+    assert.equal(intent.continue_conversation, '1');
+    assert.equal((await fx.speak(intent.conversation_id)).continue_conversation, '0');
+    assert.equal(fx.device.frames.filter(([name]) => name === 'TTS_END').length, 1);
+  });
+}

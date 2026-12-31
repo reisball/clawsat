@@ -87,6 +87,22 @@ test("offline account startup via the public SDK entry", { skip: !sdkAvailable &
   entry.register({ registrationMode: "discovery", runtime: {}, registerCli() {},
     registerChannel({ plugin: registered }) { plugin = registered; } });
   assert.equal(plugin.id, "clawsat");
+  await t.test("conversation configuration is optional, validated and limited to native speaker output", () => {
+    const account = { accountId: "default", enabled: true, playbackHost: "192.0.2.100", playbackPort: 8744 };
+    const native = envDevice("conversation", "192.0.2.5");
+    for (const conversation of [undefined, { enabled: false }, { enabled: true },
+      { enabled: true, maxFollowUps: "unlimited", endDetection: "both", endPhrases: [] }]) {
+      assert.equal(plugin.config.isConfigured({ ...account, devices: [{ ...native, conversation }] }), true);
+    }
+    for (const conversation of [{ enabled: "yes" }, { maxFollowUps: -1 }, { idleTimeoutMs: 0 }, { misspelled: true }]) {
+      assert.equal(plugin.config.isConfigured({ ...account, devices: [{ ...native, conversation }] }), false);
+    }
+    const http = { ...native, output: "http", externalAudio: { url: "https://receiver.invalid/play" } };
+    assert.equal(plugin.config.isConfigured({ ...account, devices: [{ ...http, conversation: { enabled: true } }] }), false);
+    assert.equal(plugin.config.isConfigured({ ...account, devices: [{ ...http, conversation: { enabled: false } }] }), true);
+    const musiccast = { ...native, output: "musiccast", musiccast: { host: "192.168.10.20" } };
+    assert.equal(plugin.config.isConfigured({ ...account, devices: [{ ...musiccast, conversation: { enabled: true } }] }), false);
+  });
   ({ managedKeyStore: store } = await import("../src/managed-key.mjs"));
   if (supportsManagedKeys) {
     const keys = store(root);

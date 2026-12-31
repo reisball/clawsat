@@ -1,6 +1,9 @@
+import { randomUUID } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { conversationSettings, isClosingPhrase } from "./conversation.mjs";
+import { withConversationDecision } from "./conversation-agent.mjs";
 import { runVoiceTurn } from "./turn.mjs";
 
 export const channel = "clawsat";
@@ -49,7 +52,7 @@ function isEmptyCapture(decision) {
 // Call only after transport admission. Route and context must come from
 // the host, never from the satellite. The host owns the speech configuration.
 export async function runOpenClawVoiceTurn({
-  api, synthesizeSpeech, readAgentRunTerminalOutcome, accountId, route, ctxPayload, pcm, signal, onTranscript, voicePrompt, location,
+  api, synthesizeSpeech, readAgentRunTerminalOutcome, accountId, route, ctxPayload, pcm, signal, onTranscript, voicePrompt, location, conversation,
 }) {
   const resolvedRoute = route && { ...route };
   if (!isId(accountId) || !isId(resolvedRoute?.agentId) || !isId(resolvedRoute?.sessionKey) ||
@@ -61,9 +64,14 @@ export async function runOpenClawVoiceTurn({
   const { agentId, sessionKey } = resolvedRoute;
   const { config: cfg, runtime } = api;
   const assertCurrent = () => signal?.throwIfAborted();
+  const mode = conversationSettings(conversation);
+  let endConversation = false;
   const room = location?.trim();
   const voiceContext = [
     voicePrompt?.trim(),
+    mode.enabled && mode.endDetection !== "phrases"
+      ? "Hands-free conversation mode is active for this voice turn. If the user clearly ends the conversation, call clawsat_end_conversation if available before your normal final reply. Interpret the complete current request in context: thanks followed by a new question is not an ending. Do not speak control instructions or tool results."
+      : "",
     room ? "Diese Sprachanfrage wurde an einem Voice PE an folgendem Standort aufgenommen: " + JSON.stringify(room) + "." : "",
   ].filter(Boolean).join("\n");
   let speechFormat;
@@ -90,10 +98,12 @@ export async function runOpenClawVoiceTurn({
     async reply(transcript) {
       assertCurrent();
       onTranscript?.(transcript);
+      endConversation = isClosingPhrase(transcript, mode);
       const parts = [];
       let size = 0;
       let failed = false;
-      const result = await withAbortPrecedence(() => runtime.channel.inbound.dispatch({
+      const runId = mode.enabled && mode.endDetection !== "phrases" ? randomUUID() : undefined;
+      const dispatch = () => withAbortPrecedence(() => runtime.channel.inbound.dispatch({
         cfg, channel, accountId, route: resolvedRoute,
         ctxPayload: {
           ...envelope,
@@ -104,6 +114,7 @@ export async function runOpenClawVoiceTurn({
         },
         assertAuthority: assertCurrent,
         replyOptions: {
+          ...(runId ? { runId } : {}),
           abortSignal: signal,
           // Hosts including 2026.12.13 and .16 also report "aborted". Only completion is success;
           // retain any prior non-success across later callback notifications.
@@ -127,6 +138,12 @@ export async function runOpenClawVoiceTurn({
           },
         },
       }), signal);
+      let result;
+      if (mode.enabled && mode.endDetection !== "phrases") {
+        const decision = await withConversationDecision({ sessionKey, runId, signal }, dispatch);
+        result = decision.value;
+        endConversation ||= decision.endConversation;
+      } else result = await dispatch();
       // The public reader also sees recovery failures that do not notify the callback.
       const settledOutcome = readAgentRunTerminalOutcome(result?.dispatchResult);
       if (settledOutcome !== undefined && settledOutcome !== "completed") failed = true;
@@ -153,5 +170,5 @@ export async function runOpenClawVoiceTurn({
       return clip.audioBuffer;
     },
   });
-  return result.kind === "audio" ? { ...result, speechFormat, fileExtension, replyText } : result;
+  return result.kind === "audio" ? { ...result, speechFormat, fileExtension, replyText, ...(mode.enabled ? { endConversation } : {}) } : result;
 }

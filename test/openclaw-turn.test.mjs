@@ -297,3 +297,41 @@ test("passes the configured location as context without changing the transcript"
   };
   await runOpenClawVoiceTurn(fx.params);
 });
+
+for (const end of [true, false]) {
+  test(`normal voice agent can decide contextual conversation end=${end}`, async () => {
+    const { registerConversationAgent } = await import('../src/conversation-agent.mjs');
+    const fx = fixture();
+    fx.params.conversation = { enabled: true };
+    let factory;
+    registerConversationAgent({ registerTool(value) { factory = value; } });
+    fx.params.api.runtime.mediaUnderstanding.transcribeAudioFile = async () => ({ text:
+      end ? 'Danke, ich brauche nichts mehr.' : 'Danke, und wie wird morgen das Wetter?' });
+    fx.params.api.runtime.channel.inbound.dispatch = async (input) => {
+      assert.match(input.ctxPayload.GroupSystemPrompt, /complete current request in context/);
+      assert.equal(input.ctxPayload.Body, end ? 'Danke, ich brauche nichts mehr.' : 'Danke, und wie wird morgen das Wetter?');
+      const tool = factory.create({ sessionKey: fx.params.route.sessionKey,
+        messageChannel: 'clawsat', runId: input.replyOptions.runId, assertInvocationCurrent() {} });
+      assert.ok(tool);
+      if (end) await tool.execute('end', {});
+      await input.delivery.deliver({ text: 'sample reply' }, { kind: 'final' });
+      return { dispatched: true, admission: { kind: 'dispatch' } };
+    };
+    const result = await runOpenClawVoiceTurn(fx.params);
+    assert.equal(result.kind, 'audio');
+    assert.equal(result.replyText, 'sample reply');
+    assert.equal(result.endConversation, end);
+    assert.deepEqual(fx.calls, ['tts']);
+    assert.equal(factory.create({ sessionKey: fx.params.route.sessionKey, messageChannel: 'clawsat' }), null);
+  });
+}
+
+for (const endDetection of ['phrases', 'both', 'agent']) {
+  test(`configured closing utterance with detection mode ${endDetection}`, async () => {
+    const fx = fixture();
+    fx.params.conversation = { enabled: true, endDetection, endPhrases: ['sample input'] };
+    const result = await runOpenClawVoiceTurn(fx.params);
+    assert.equal(result.endConversation, endDetection !== 'agent');
+    assert.deepEqual(fx.calls, ['stt', 'dispatch', 'tts']);
+  });
+}

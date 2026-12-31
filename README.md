@@ -96,7 +96,7 @@ npm pack
 Install the locally built archive on the Gateway.
 
 ```sh
-openclaw plugins install ./reisball-clawsat-0.2.2.tgz
+openclaw plugins install ./reisball-clawsat-0.3.0-dev.0.tgz
 ```
 
 Continue with [your first device](https://github.com/reisball/clawsat/blob/main/docs/setup.md). See the [developer guide](https://github.com/reisball/clawsat/blob/main/CONTRIBUTING.md) for SDK tests and platform limits.

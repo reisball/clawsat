@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+Planned source tag: `v0.3.0-dev.0`. This development version is not a published release.
+
+### Added
+
+- Optional per-device turn-based conversation mode (#60): configurable additional listening rounds (including unlimited), quiet timeout and contextual conversation endings from the normal agent, plus optional exact closing phrases. Existing wake-word and single-follow-up behavior remains unchanged by default. No realtime model or firmware modification is required by the implementation; firmware playback timing and audibility still need hardware acceptance.
+
 ### Fixed
 
 - Correct the test-only agent-outcome contract classification for OpenClaw's November extended-stable patch line (#58). The daily check no longer treats 2026.11.34 as a modern outcome reader merely because its exact version was absent from a list. Add patch and release-boundary regressions; retain strict real-SDK assertions, zero-skip CI gates and unchanged runtime behavior.

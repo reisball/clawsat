@@ -52,6 +52,42 @@ Five seconds of initial silence with no voiced samples can end capture early. A 
 
 On `voice_pe` output, set `followUp` to `true` to allow one hands-free follow-up after the first spoken reply. The device must return the matching conversation ID. The follow-up stays in the same agent session. After that, say the wake word again. The default is off. HTTP or [MusicCast](musiccast.md) output always ends the conversation without requesting a follow-up.
 
+## Conversation mode
+
+Development feature for the next release: enable `conversation` on an individual device using the `voice_pe` output (also the default output). It is disabled by default and is separate from the existing one-time `followUp` option. An enabled conversation takes precedence over that option; disabling it restores the original behavior. HTTP and MusicCast do not support this mode and reject enabled configuration rather than silently ignoring it.
+
+Merge this object into one existing device entry; preserve its address, credentials and other settings:
+
+```json
+{
+  "conversation": {
+    "enabled": true,
+    "maxFollowUps": "unlimited",
+    "idleTimeoutMs": 8000,
+    "endDetection": "both",
+    "endPhrases": ["That is all for now", "Good night"]
+  }
+}
+```
+
+A wake word starts the first turn. Each successful spoken reply may request another recording without a wake word. `maxFollowUps` counts **additional recordings**, not the initial request: `1` allows two turns total, `3` allows four, and `0` requests no additional recording. The default is three additional rounds; `"unlimited"` removes the round count, not the quiet timeout. An explicit new wake or an unmatched conversation ID starts a fresh round budget. The OpenClaw agent session and its context remain the same; ending hands-free mode does not delete conversation history.
+
+`idleTimeoutMs` is the maximum initial silence **after a follow-up recording starts**, including when no audio packets arrive. It does not run while the reply is being generated or played. Speech switches back to the normal `captureMs` budget and `endSilenceMs` end-of-speech detection. Silence, empty input, failure, cancellation and disconnect stop the chain without synthesizing another reply. A new wake word can start again.
+
+### Natural conversation endings
+
+With `endDetection: "agent"` or `"both"` (the default), the same normal agent run can call `clawsat_end_conversation` when the user's complete request clearly finishes the conversation. For example, “Thanks, that is all” can finish it, while “Thanks, and what about tomorrow?” must remain a question. There is no built-in mandatory closing word and no separate classification model. The current final answer is still spoken; the tool only disables the next recording. Tool text is not part of speech synthesis.
+
+Normal OpenClaw tool policy applies. The selected agent must be allowed to use `clawsat_end_conversation`; ClawSat does not override a deny rule. If the agent does not call it, the configured round limit and quiet timeout still apply. Contextual recognition depends on the selected agent and is not guaranteed by offline fixtures.
+
+`endDetection: "phrases"` uses only `endPhrases`. `"both"` combines them with the agent decision, and `"agent"` ignores the phrase list. The optional list defaults to empty. Phrases match the **whole transcribed utterance**, ignoring case, punctuation and whitespace; they do not match substrings in longer questions. A matching phrase still goes through the normal agent so it can give a final spoken acknowledgement.
+
+### Firmware and verification boundary
+
+ClawSat sets ESPHome's existing `continue_conversation` flag on each permitted reply and waits for the device's matching follow-up request. It does not start the microphone using a guessed playback duration, HTTP download completion or a second announcement. The device firmware owns the transition from playback back to listening. Issuing a TTS URL is not evidence that the final audio sample has played.
+
+Offline tests cover round counts, decision isolation, silence and failure cleanup, not real microphone timing or audibility. ESPHome has upstream playback/continuation fixes ([PR #24406](https://github.com/esphome/esphome/pull/24406)); a merged upstream fix does not establish that a given stock firmware contains it. Before claiming hardware acceptance, record the actual firmware version and verify that recording starts after the reply finishes, long replies do not consume the idle budget, unanswered follow-ups return to wake-word standby, and a fresh wake works after a playback failure. No firmware update is implied by enabling this configuration.
+
 ## Local reply duration
 
 ClawSat collects up to 8,000 characters of final reply text, including separators. It rejects a longer reply before synthesis. A concise voice prompt can help keep the audio within the speaker's duration limit.

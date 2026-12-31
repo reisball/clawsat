@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { satelliteOutput } from "./output-contract.mjs";
+import { conversationSettings } from "./conversation.mjs";
 import { maxPcmBytes } from "./pcm.mjs";
 
 const sampleRate = 16000;
@@ -13,10 +14,11 @@ function voiced(data, rmsThreshold) {
 // One controller per authenticated connection. Firmware request IDs do not
 // correlate stop/audio messages, so consume them synchronously in wire order.
 export function attachSatellite({
-  client, events, peer, runTurn, playback, output = satelliteOutput(), followUp = false, report = () => {},
+  client, events, peer, runTurn, playback, output = satelliteOutput(), followUp = false, conversation, report = () => {},
   captureMs = 12_000, endSilenceMs = 700, responseMs = 90_000,
   minSpeechMs = 100, rmsThreshold = 350,
 }) {
+  const conversationMode = conversationSettings(conversation);
   const minSpeechSamples = Math.ceil(minSpeechMs * sampleRate / 1000);
   const silenceSamples = Math.ceil(endSilenceMs * sampleRate / 1000);
   const va = client.voiceAssistant;
@@ -24,6 +26,7 @@ export function attachSatellite({
   let current;
   let clip;
   let nextConversationId;
+  let nextFollowUps = 0;
   // Keep ownership independent of current: timeout/cancel ends the protocol
   // turn immediately, but its provider/encoder/output may still be settling.
   const processing = new Set();
@@ -46,6 +49,9 @@ export function attachSatellite({
       clip = undefined;
     }
     if (active && client.isEncrypted) {
+      if (conversationMode.enabled && outcome !== "sent") {
+        try { send("INTENT_END", { conversation_id: turn.id, continue_conversation: "0" }); } catch {}
+      }
       if (outcome === "failed") {
         try { send("ERROR", { code: "backend-error", message: "Voice turn failed" }); } catch {}
       }
@@ -81,8 +87,11 @@ export function attachSatellite({
         return end(turn, delivery.success ? "external-completed" : "failed");
       }
       clip = playback.publish(delivery.audio, peer);
-      const keepListening = followUp && !turn.isFollowUp;
-      if (keepListening) nextConversationId = turn.id;
+      const keepListening = conversationMode.enabled
+        ? result.endConversation !== true && (conversationMode.maxFollowUps === "unlimited"
+          || turn.followUps < conversationMode.maxFollowUps)
+        : followUp && !turn.isFollowUp;
+      if (keepListening) { nextConversationId = turn.id; nextFollowUps = turn.followUps; }
       send("INTENT_END", { conversation_id: turn.id, continue_conversation: keepListening ? "1" : "0" });
       send("TTS_START", { text: result.replyText.slice(0, 500) });
       send("TTS_END", { url: clip.url });
@@ -107,6 +116,7 @@ export function attachSatellite({
   const request = client.on("voiceAssistantRequest", ({ start, conversationId }) => {
     if (!active || !client.isEncrypted) return;
     if (!start) {
+      nextConversationId = undefined;
       if (current) end(current, "cancelled");
       return;
     }
@@ -120,14 +130,16 @@ export function attachSatellite({
     }
     clip?.revoke();
     clip = undefined;
+    const isFollowUp = !!nextConversationId && conversationId === nextConversationId;
     const turn = {
-      id: randomUUID(), isFollowUp: !!nextConversationId && conversationId === nextConversationId,
+      id: randomUUID(), isFollowUp, followUps: isFollowUp ? nextFollowUps + 1 : 0,
       chunks: [], bytes: 0, speechSamples: 0, quietSamples: 0,
       controller: new AbortController(), processing: false,
     };
     nextConversationId = undefined;
     current = turn;
-    turn.timer = setTimeout(() => finishCapture(turn), captureMs);
+    turn.timer = setTimeout(() => finishCapture(turn),
+      conversationMode.enabled && isFollowUp ? conversationMode.idleTimeoutMs : captureMs);
     try {
       va.respondToRequest();
       send("RUN_START");
@@ -150,6 +162,10 @@ export function attachSatellite({
       turn.bytes += data.length;
       const samples = data.length / 2;
       if (voiced(data, rmsThreshold)) {
+        if (!turn.speechSamples && conversationMode.enabled && turn.isFollowUp) {
+          clearTimeout(turn.timer);
+          turn.timer = setTimeout(() => finishCapture(turn), captureMs);
+        }
         turn.speechSamples += samples;
         turn.quietSamples = 0;
       } else {
@@ -157,7 +173,8 @@ export function attachSatellite({
       }
     }
     if (last || (turn.speechSamples >= minSpeechSamples && turn.quietSamples >= silenceSamples)
-      || (!turn.speechSamples && turn.quietSamples >= sampleRate * 5)) finishCapture(turn);
+      || (!turn.speechSamples && turn.quietSamples >= sampleRate
+        * (conversationMode.enabled && turn.isFollowUp ? conversationMode.idleTimeoutMs / 1000 : 5))) finishCapture(turn);
   });
   return () => {
     if (!active) return drain;
