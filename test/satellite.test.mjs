@@ -794,3 +794,117 @@ for (const kind of ['empty-input', 'empty-reply', 'failure']) {
     assert.equal(fx.device.frames.filter(([name]) => name === 'TTS_END').length, 1);
   });
 }
+
+// Feed 16 kHz PCM at its actual sample duration on a virtual wall clock.
+// This models both stream duration and timer deadlines without sleeping.
+function pacedAudio(t, device, ms, level = 0) {
+  for (let remaining = ms; remaining > 0;) {
+    const duration = Math.min(32, remaining);
+    const data = Buffer.alloc(duration * 32);
+    for (let n = 0; level && n < data.length; n += 2) data.writeInt16LE(level, n);
+    device.emit('voiceAssistantAudio', { data });
+    t.mock.timers.tick(duration);
+    remaining -= duration;
+  }
+}
+
+for (const [idleTimeoutMs, captureMs, waitMs, speechMs] of [
+  [30000, 12000, 28000, 3000], [8000, 30000, 7000, 24000],
+]) {
+  test(`paced follow-up excludes waiting silence from PCM cap: ${idleTimeoutMs}/${captureMs}`, async t => {
+    const fx = conversationFixture(t, { enabled: true, idleTimeoutMs }, { captureMs });
+    const first = await fx.speak();
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    fx.device.start(first.conversation_id);
+    pacedAudio(t, fx.device, waitMs);
+    pacedAudio(t, fx.device, speechMs, 3000);
+    pacedAudio(t, fx.device, 736);
+    await setImmediate();
+    assert.equal(fx.calls.length, 2, 'one valid follow-up reaches STT');
+    assert.equal(fx.outcomes.at(-1), 'sent');
+    assert.equal(fx.device.frames.some(([event]) => event === 'ERROR'), false);
+    assert.ok(fx.calls[1].pcm.length <= 30 * 32000);
+    assert.ok(fx.calls[1].pcm.length < (speechMs + 1100) * 32, 'only a short pre-roll retained');
+  });
+}
+
+for (const idleTimeoutMs of [8000, 20000]) {
+  test(`paced follow-up click preserves quiet deadline: ${idleTimeoutMs}`, async t => {
+    const fx = conversationFixture(t, { enabled: true, idleTimeoutMs });
+    const first = await fx.speak();
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    fx.device.start(first.conversation_id);
+    pacedAudio(t, fx.device, 500);
+    pacedAudio(t, fx.device, 32, 3000);
+    pacedAudio(t, fx.device, idleTimeoutMs - 533);
+    assert.equal(fx.outcomes.length, 1, 'noise must neither shorten nor extend idle time');
+    t.mock.timers.tick(1);
+    assert.equal(fx.outcomes.at(-1), 'empty-input');
+    assert.equal(fx.calls.length, 1);
+  });
+}
+
+test('paced follow-up accepts late speech after an earlier click', async t => {
+  const fx = conversationFixture(t, { enabled: true, idleTimeoutMs: 20000 });
+  const first = await fx.speak();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  fx.device.start(first.conversation_id);
+  pacedAudio(t, fx.device, 500);
+  pacedAudio(t, fx.device, 32, 3000);
+  pacedAudio(t, fx.device, 14468);
+  pacedAudio(t, fx.device, 3000, 3000);
+  pacedAudio(t, fx.device, 736);
+  await setImmediate();
+  assert.equal(fx.calls.length, 2);
+  assert.equal(fx.outcomes.at(-1), 'sent');
+});
+
+test('paced follow-up speech beginning just before idle deadline can qualify', async t => {
+  const fx = conversationFixture(t, { enabled: true, idleTimeoutMs: 1000 });
+  const first = await fx.speak();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  fx.device.start(first.conversation_id);
+  pacedAudio(t, fx.device, 968);
+  pacedAudio(t, fx.device, 1024, 3000);
+  pacedAudio(t, fx.device, 736);
+  await setImmediate();
+  assert.equal(fx.calls.length, 2);
+  assert.equal(fx.outcomes.at(-1), 'sent');
+});
+
+test('paced follow-up at maximum capture duration stops at PCM cap without ERROR', async t => {
+  const fx = conversationFixture(t, { enabled: true, idleTimeoutMs: 8000 }, { captureMs: 30000 });
+  const first = await fx.speak();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  fx.device.start(first.conversation_id);
+  pacedAudio(t, fx.device, 7000);
+  pacedAudio(t, fx.device, 30000, 3000);
+  await setImmediate();
+  assert.equal(fx.calls.length, 2);
+  assert.equal(fx.outcomes.at(-1), 'sent');
+  assert.equal(fx.device.frames.some(([event]) => event === 'ERROR'), false);
+  assert.equal(fx.calls[1].pcm.length, 30 * 32000);
+});
+
+test('follow-up click without further packets does not extend the idle deadline', async t => {
+  const fx = conversationFixture(t, { enabled: true, idleTimeoutMs: 8000 });
+  const first = await fx.speak();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  fx.device.start(first.conversation_id);
+  t.mock.timers.tick(500);
+  pacedAudio(t, fx.device, 32, 3000);
+  // Tick separate deadlines as Node mock timers do not advance inside callbacks.
+  t.mock.timers.tick(700);
+  t.mock.timers.tick(6767);
+  assert.equal(fx.outcomes.length, 1);
+  t.mock.timers.tick(1);
+  assert.equal(fx.outcomes.at(-1), 'empty-input');
+  assert.equal(fx.calls.length, 1);
+});
+
+test('legacy follow-up keeps its armed ID after an idle firmware stop', async t => {
+  const fx = conversationFixture(t, { enabled: false }, { followUp: true });
+  const first = await fx.speak();
+  fx.device.emit('voiceAssistantRequest', { start: false });
+  assert.equal((await fx.speak(first.conversation_id)).continue_conversation, '0');
+});

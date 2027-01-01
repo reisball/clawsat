@@ -48,6 +48,8 @@ export function verifyInspection(report, artifact, installed) {
   assert.equal(realpathSync(plugin.source), realpathSync(join(installed, "index.mjs")),
     "Runtime must import the installed archive, not the checkout");
   assert.ok(report.tools.some(tool => tool.names.includes("clawsat_setup")), "Missing setup tool registration");
+  assert.ok(report.tools.some(tool => tool.names.includes("clawsat_end_conversation")),
+    "Missing conversation end tool registration");
 }
 
 export function verifySetupHelp(help) {
