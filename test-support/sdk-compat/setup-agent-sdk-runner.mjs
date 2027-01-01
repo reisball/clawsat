@@ -16,6 +16,7 @@ registerHooks({ resolve(specifier, ctx, next) {
   return next(specifier, ctx);
 } });
 const { readAgentRunTerminalOutcome } = await import("openclaw/plugin-sdk/channel-inbound");
+const { withConversationDecision } = await import("../../src/conversation-agent.mjs");
 const { runOpenClawVoiceTurn } = await import("../../src/openclaw-turn.mjs");
 assert.equal(typeof readAgentRunTerminalOutcome, "function");
 // Synthetic host annotations exercise the real public reader, not a local replacement.
@@ -145,7 +146,7 @@ for (const registrationMode of ["tool-discovery", "full"]) {
     on(name, fn, opts) { hooks.push({ name, fn, opts }); },
   });
   assert.deepEqual(errors, []);
-  assert.equal(tools.length, 1);
+  assert.equal(tools.length, 2);
   assert.equal(hooks.length, 1);
   assert.equal(tools[0].contextVersion, 2);
   assert.throws(() => tools[0].factory({ senderIsOwner: true }), /host invocation authority/);
@@ -153,5 +154,21 @@ for (const registrationMode of ["tool-discovery", "full"]) {
   const tool = tools[0].factory({ senderIsOwner: true, assertInvocationCurrent() {} });
   assert.equal(tool.name, "clawsat_setup");
   assert.deepEqual(hooks[0].opts.matcher, ["clawsat_setup"]);
+  assert.equal(tools[1].contextVersion, 2);
+  assert.throws(() => tools[1].factory({}), /host invocation authority/);
+  const voiceContext = { sessionKey: "agent:sdk:clawsat:default:direct:fixture",
+    runId: "clawsat-sdk-conversation", messageChannel: "clawsat", assertInvocationCurrent() {} };
+  assert.equal(tools[1].factory(voiceContext), null);
+  const decision = await withConversationDecision(voiceContext, async () => {
+    assert.equal(tools[1].factory({ ...voiceContext, runId: "different-run" }), null);
+    assert.equal(tools[1].factory({ ...voiceContext, messageChannel: "other" }), null);
+    const ending = tools[1].factory(voiceContext);
+    assert.equal(ending.name, "clawsat_end_conversation");
+    const response = await ending.execute("end", {});
+    assert.equal(response.details.endConversation, true);
+    return "normal final answer";
+  });
+  assert.deepEqual(decision, { value: "normal final answer", endConversation: true });
+  assert.equal(tools[1].factory(voiceContext), null);
 }
 console.log(sdkVersion);

@@ -38,3 +38,11 @@ There is no fixed grace period. A provider that ignores its timeout and never se
 After `npm ci`, run `npm test`. For a focused strict rejection check, use `node --unhandled-rejections=strict --test test/satellite.test.mjs`. Fixtures hold transcription, dispatch, synthesis, encoding and HTTP output open while testing cancellation, timeouts, disconnect and shutdown. Tests also cover late failures, refusal while old work remains pending, independent sibling devices, reentrant cleanup, temporary files and reconnect ordering. FFmpeg and loopback HTTP checks exercise aborts and time limits without a satellite.
 
 [Developer checks](https://github.com/reisball/clawsat/blob/main/CONTRIBUTING.md) · [Hardware checks](diagnostics.md#automated-tests-and-hardware-checks)
+
+## Optional multi-turn conversation
+
+The opt-in [conversation mode](voice-and-recording.md#conversation-mode) keeps the existing capture → STT → dispatch → TTS → playback path. Only the next-listen decision changes. Its finite budget belongs to one native conversation chain on one authenticated connection; reconnect, terminal failure, cancellation and silence clear it. A matching native ID consumes another configured follow-up round; an unmatched ID starts a new budget.
+
+During an eligible normal agent dispatch, `clawsat_end_conversation` is exposed only for the matching session, channel and explicit SDK run ID. Its factory captures the current scope, execution rechecks host invocation lifetime and cancellation, and `finally` removes the scope after dispatch. Retained tools cannot end a newer turn. The decision travels as adapter metadata, not markers in spoken text. Existing callback/settled-outcome failure checks still gate synthesis.
+
+After a successful reply, the plugin requests continuation through `INTENT_END` and the firmware waits for playback before sending its next request. Quiet timing begins at that request, never at `TTS_END`. Terminal non-speech paths explicitly clear continuation before ending the native run. Hardware timing remains a firmware-specific acceptance check, not an implication of the plugin's `sent` outcome.

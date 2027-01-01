@@ -74,7 +74,7 @@ for (const failAt of [1, 2, 3, 4, 0]) {
         return JSON.stringify({ inspectionScope: "cli", gatewayRuntime: null,
           plugin: { id: "clawsat", version: "0.2.2", status: "loaded", imported: true,
             channelIds: ["clawsat"], source: join(installed, "index.mjs") },
-          cliCommands: [], tools: [{ names: ["clawsat_setup"] }] });
+          cliCommands: [], tools: [{ names: ["clawsat_setup", "clawsat_end_conversation"] }] });
       };
       const check = () => smokeInstalledPackage({ ambient: { OPENCLAW_TEST_SDK_ROOT: sdk,
         OPENCLAW_GATEWAY_TOKEN: "secret" }, repo, run, temporaryParent: parent, log() {} });
@@ -105,13 +105,15 @@ test("runtime source and tool registration must come from the installed archive"
     const report = { inspectionScope: "cli", gatewayRuntime: null,
       plugin: { id: "clawsat", version: "0.2.2", status: "loaded", imported: true,
         channelIds: ["clawsat"], source: checkout },
-      cliCommands: [], tools: [{ names: ["clawsat_setup"] }] };
+      cliCommands: [], tools: [{ names: ["clawsat_setup", "clawsat_end_conversation"] }] };
     const check = () => verifyInspection(report, { version: "0.2.2" }, installed);
     assert.throws(check, /installed archive/);
     report.plugin.source = join(installed, "index.mjs");
     report.tools = [];
     assert.throws(check, /Missing setup tool/);
     report.tools = [{ names: ["clawsat_setup"] }];
+    assert.throws(check, /Missing conversation end tool/);
+    report.tools = [{ names: ["clawsat_setup", "clawsat_end_conversation"] }];
     assert.doesNotThrow(check);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

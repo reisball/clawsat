@@ -31,5 +31,5 @@ test("actual SDK channel entry registers agent setup in full and tool-discovery 
 
 test("manifest declares the exact agent tool contract required by the real registrar", () => {
   const manifest = JSON.parse(readFileSync(new URL("../openclaw.plugin.json", import.meta.url), "utf8"));
-  assert.deepEqual(manifest.contracts?.tools, ["clawsat_setup"]);
+  assert.deepEqual(manifest.contracts?.tools, ["clawsat_setup", "clawsat_end_conversation"]);
 });

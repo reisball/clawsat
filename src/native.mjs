@@ -54,7 +54,7 @@ export async function runNativeDevice({
       } else {
         detach = attachSatellite({
           client, events: VoiceAssistantEvent, peer: device.host, runTurn, playback, output,
-          followUp: device.followUp, captureMs: device.captureMs, endSilenceMs: device.endSilenceMs,
+          followUp: device.followUp, conversation: device.conversation, captureMs: device.captureMs, endSilenceMs: device.endSilenceMs,
           minSpeechMs: device.minSpeechMs, rmsThreshold: device.rmsThreshold, report,
         });
         const connectedAt = now();

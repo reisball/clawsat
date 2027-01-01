@@ -61,6 +61,20 @@ Set these under `channels.clawsat.defaults` or directly on one device. The devic
 | `minSpeechMs` | 20–1,000 ms | 100 |
 | `rmsThreshold` | 1–32,767 PCM16 amplitude units | 350 |
 
+### Optional conversation mode
+
+Per-device `conversation` is supported only with `voice_pe` output. It is not inherited from `defaults`. See the [conversation guide](voice-and-recording.md#conversation-mode) for the wake/listen cycle and hardware verification boundary.
+
+| Field | Accepted value | Default |
+| --- | --- | --- |
+| `enabled` | Boolean | `false` |
+| `maxFollowUps` | Integer 0–1,000 or `"unlimited"`; additional recordings after the wake-word turn | 3 |
+| `idleTimeoutMs` | Integer 1,000–30,000 ms; initial follow-up silence | 8,000 |
+| `endDetection` | `"agent"`, `"phrases"` or `"both"` | `"both"` |
+| `endPhrases` | Up to 20 nonblank single-line phrases, each at most 200 characters | Empty list |
+
+When enabled, this mode supersedes `followUp`. Disabling it preserves the existing option, voice prompt, routing and recording settings. Unknown or invalid conversation settings are rejected. The natural ending tool is turn- and run-bound and does not change agent permissions or reset its session.
+
 ## Agent routing and sessions
 
 Use [a direct peer binding](setup.md#3-select-an-agent) for each device that needs a specific agent. The Gateway resolves the account, agent and session from configuration before processing audio. ClawSat requests `per-account-channel-peer` scope and checks for a session key ending in `:clawsat:default:direct:<device-id>`. Avoid aliases or global session rules that collapse devices into one conversation.

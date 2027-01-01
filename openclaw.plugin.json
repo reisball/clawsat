@@ -2,7 +2,7 @@
   "id": "clawsat",
   "name": "ClawSat",
   "categories": ["voice"],
-  "contracts": { "tools": ["clawsat_setup"] },
+  "contracts": { "tools": ["clawsat_setup", "clawsat_end_conversation"] },
   "channels": [
     "clawsat"
   ],
@@ -79,6 +79,54 @@
                 "pskEnv": {
                   "type": "string",
                   "pattern": "^[A-Z][A-Z0-9_]{0,79}$"
+                },
+                "conversation": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "maxFollowUps": {
+                      "oneOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 1000
+                        },
+                        {
+                          "const": "unlimited"
+                        }
+                      ],
+                      "default": 3
+                    },
+                    "idleTimeoutMs": {
+                      "type": "integer",
+                      "minimum": 1000,
+                      "maximum": 30000,
+                      "default": 8000
+                    },
+                    "endDetection": {
+                      "type": "string",
+                      "enum": [
+                        "agent",
+                        "phrases",
+                        "both"
+                      ],
+                      "default": "both"
+                    },
+                    "endPhrases": {
+                      "type": "array",
+                      "maxItems": 20,
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "pattern": "^[^\\r\\n]*\\S[^\\r\\n]*$"
+                      }
+                    }
+                  }
                 },
                 "followUp": {
                   "type": "boolean"
@@ -168,6 +216,32 @@
                   "if": { "required": ["output"], "properties": { "output": { "const": "musiccast" } } },
                   "then": { "required": ["musiccast"], "properties": { "musiccast": {} } },
                   "else": { "properties": { "musiccast": false } }
+                },
+                {
+                  "if": {
+                    "required": [
+                      "conversation"
+                    ],
+                    "properties": {
+                      "conversation": {
+                        "required": [
+                          "enabled"
+                        ],
+                        "properties": {
+                          "enabled": {
+                            "const": true
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "then": {
+                    "properties": {
+                      "output": {
+                        "const": "voice_pe"
+                      }
+                    }
+                  }
                 }
               ],
               "oneOf": [

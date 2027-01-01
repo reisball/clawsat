@@ -4,11 +4,13 @@ import { resolveAgentRoute } from "openclaw/plugin-sdk/routing";
 import { readAgentRunTerminalOutcome } from "openclaw/plugin-sdk/channel-inbound";
 import { synthesizeSpeech } from "openclaw/plugin-sdk/tts-runtime";
 import { runOpenClawVoiceTurn, channel } from "./src/openclaw-turn.mjs";
+import { validConversation } from "./src/conversation.mjs";
 import { runNativeDevice } from "./src/native.mjs";
 import { startPlaybackServer } from "./src/playback.mjs";
 
 import { EnvironmentKeyError, ManagedKeyError, resolveDevicePsk } from "./src/managed-key.mjs";
 import { DEVICE_ID, KEY_MAC } from "./src/onboarding.mjs";
+import { registerConversationAgent } from "./src/conversation-agent.mjs";
 import { registerSetupAgent } from "./src/setup-agent.mjs";
 import { registerSetupCli } from "./src/setup-cli.mjs";
 
@@ -39,6 +41,8 @@ function configured(account) {
       && d.serverName.length > 0 && (d.managedKeyMac === undefined
         ? /^[A-Z][A-Z0-9_]{0,79}$/.test(d.pskEnv ?? "")
         : d.pskEnv === undefined && KEY_MAC.test(d.managedKeyMac)))
+    && devices.every(d => validConversation(d.conversation)
+      && (!d.conversation?.enabled || (d.output ?? "voice_pe") === "voice_pe"))
     && validOutputConfig(account);
 }
 
@@ -106,7 +110,7 @@ const plugin = {
         },
         runTurn({ pcm, signal, turnId, onTranscript }) {
           return runOpenClawVoiceTurn({
-            api: { config: ctx.cfg, runtime: pluginRuntime }, synthesizeSpeech, readAgentRunTerminalOutcome, accountId, route, pcm, signal, onTranscript, voicePrompt: device.voicePrompt, location: device.location,
+            api: { config: ctx.cfg, runtime: pluginRuntime }, synthesizeSpeech, readAgentRunTerminalOutcome, accountId, route, pcm, signal, onTranscript, voicePrompt: device.voicePrompt, location: device.location, conversation: device.conversation,
             ctxPayload: { SessionKey: route.sessionKey, SenderId: device.id, From: channel + ":" + device.id,
               To: channel + ":" + accountId, MessageSid: turnId, Timestamp: Date.now() },
           });
@@ -124,6 +128,6 @@ const plugin = {
 export default defineChannelPluginEntry({
   id: channel, name: meta.label, description: meta.blurb, plugin,
   registerCliMetadata: registerSetupCli,
-  registerFull: registerSetupAgent,
+  registerFull(api) { registerSetupAgent(api); registerConversationAgent(api); },
   setRuntime(value) { runtime = value; },
 });
