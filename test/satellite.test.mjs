@@ -908,3 +908,38 @@ test('legacy follow-up keeps its armed ID after an idle firmware stop', async t 
   fx.device.emit('voiceAssistantRequest', { start: false });
   assert.equal((await fx.speak(first.conversation_id)).continue_conversation, '0');
 });
+
+for (const [minSpeechMs, firstWordMs, pauseMs] of [[100, 64, 320], [500, 320, 416]]) {
+  test(`paced follow-up retains first word across candidate pause: ${minSpeechMs}`, async t => {
+    const fx = conversationFixture(t, { enabled: true, idleTimeoutMs: 8000 }, { minSpeechMs });
+    fx.device.start();
+    const initialSpeech = Buffer.alloc(minSpeechMs * 32);
+    for (let i = 0; i < initialSpeech.length; i += 2) initialSpeech.writeInt16LE(3000, i);
+    fx.device.emit('voiceAssistantAudio', { data: initialSpeech });
+    fx.device.emit('voiceAssistantAudio', { data: Buffer.alloc(22400) });
+    await setImmediate();
+    const first = fx.device.frames.filter(([name]) => name === 'INTENT_END').at(-1)?.[1];
+    assert.equal(first?.continue_conversation, '1');
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    fx.device.start(first.conversation_id);
+    pacedAudio(t, fx.device, 512);
+    pacedAudio(t, fx.device, firstWordMs, 1000);
+    pacedAudio(t, fx.device, pauseMs);
+    pacedAudio(t, fx.device, 256, 3000);
+    pacedAudio(t, fx.device, 736);
+    await setImmediate();
+    assert.equal(fx.calls.length, 2, 'the complete follow-up reaches STT');
+    assert.equal(fx.outcomes.at(-1), 'sent');
+    const pcm = fx.calls[1].pcm;
+    const firstWord = Buffer.alloc(firstWordMs * 32);
+    for (let i = 0; i < firstWord.length; i += 2) firstWord.writeInt16LE(1000, i);
+    const nextWord = Buffer.alloc(256 * 32);
+    for (let i = 0; i < nextWord.length; i += 2) nextWord.writeInt16LE(3000, i);
+    const utterance = Buffer.concat([firstWord, Buffer.alloc(pauseMs * 32), nextWord]);
+    assert.equal(pcm.subarray(200 * 32, 200 * 32 + utterance.length).equals(utterance), true,
+      'all samples of both words and their pause survive after the 200 ms pre-roll');
+    let firstWordSamples = 0;
+    for (let i = 0; i < pcm.length; i += 2) if (pcm.readInt16LE(i) === 1000) firstWordSamples++;
+    assert.equal(firstWordSamples, firstWordMs * 16, 'no first-word sample is lost');
+  });
+}

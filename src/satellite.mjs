@@ -134,7 +134,7 @@ export function attachSatellite({
     const isFollowUp = !!nextConversationId && conversationId === nextConversationId;
     const turn = {
       id: randomUUID(), isFollowUp, followUps: isFollowUp ? nextFollowUps + 1 : 0,
-      chunks: [], bytes: 0, speechSamples: 0, quietSamples: 0,
+      chunks: [], bytes: 0, speechSamples: 0, quietSamples: 0, candidateSamples: 0,
       controller: new AbortController(), processing: false,
       waitingForSpeech: conversationMode.enabled && isFollowUp,
     };
@@ -177,7 +177,11 @@ export function attachSatellite({
       turn.chunks.push(Buffer.from(data));
       turn.bytes += data.length;
       const samples = data.length / 2;
-      if (voiced(data, rmsThreshold)) {
+      const isVoiced = voiced(data, rmsThreshold);
+      // Keep the entire pending utterance, including pauses between words.
+      // speechSamples and trailing quietSamples alone omit those inner gaps.
+      if (waiting && (turn.speechSamples || isVoiced)) turn.candidateSamples += samples;
+      if (isVoiced) {
         turn.speechSamples += samples;
         turn.quietSamples = 0;
         if (waiting && turn.speechSamples < minSpeechSamples) {
@@ -185,7 +189,10 @@ export function attachSatellite({
           turn.candidateTimer = setTimeout(() => {
             // No subsequent microphone packets must not keep an old click
             // eligible for the deadline's short qualification window.
-            if (turn.waitingForSpeech) turn.speechSamples = 0;
+            if (turn.waitingForSpeech) {
+              turn.speechSamples = 0;
+              turn.candidateSamples = 0;
+            }
           }, endSilenceMs);
         }
         if (waiting && turn.speechSamples >= minSpeechSamples) {
@@ -201,11 +208,11 @@ export function attachSatellite({
         if (waiting && turn.quietSamples >= silenceSamples) {
           clearTimeout(turn.candidateTimer);
           turn.speechSamples = 0;
+          turn.candidateSamples = 0;
         }
       }
       if (waiting) {
-        const candidateSamples = turn.speechSamples ? turn.speechSamples + turn.quietSamples : 0;
-        const keepBytes = Math.min(maxPcmBytes, (sampleRate / 5 + candidateSamples) * 2);
+        const keepBytes = Math.min(maxPcmBytes, (sampleRate / 5 + turn.candidateSamples) * 2);
         while (turn.bytes > keepBytes) {
           const drop = Math.min(turn.chunks[0].length, turn.bytes - keepBytes);
           if (drop === turn.chunks[0].length) turn.chunks.shift();
