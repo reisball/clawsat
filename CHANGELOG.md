@@ -11,6 +11,7 @@ Planned source tag: `v0.3.0-dev.0`. This development version is not a published 
 
 ### Fixed
 
+- Default the optional conversation follow-up quiet window to three seconds (#66). Preserve explicit per-device timeouts, supported ranges, speech-end detection and Decision behavior.
 - Integrate the scoped conversation-end tool with native always-loaded metadata and `promptGuidance` (#62). Clarify closing thanks versus a new request, preserve device prompt/location, and retain normal tool policy and a short final spoken acknowledgement.
 - Send native capture phases in order: `STT_START` on admission, then `STT_VAD_START` only once speech qualifies (#62). Silence and cancellation before speech no longer announce a detected command.
 - Correct the test-only agent-outcome contract classification for OpenClaw's November extended-stable patch line (#58). The daily check no longer treats 2026.11.34 as a modern outcome reader merely because its exact version was absent from a list. Add patch and release-boundary regressions; retain strict real-SDK assertions, zero-skip CI gates and unchanged runtime behavior.
