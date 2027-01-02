@@ -69,7 +69,7 @@ Per-device `conversation` is supported only with `voice_pe` output. It is not in
 | --- | --- | --- |
 | `enabled` | Boolean | `false` |
 | `maxFollowUps` | Integer 0–1,000 or `"unlimited"`; additional recordings after the wake-word turn | 3 |
-| `idleTimeoutMs` | Integer 1,000–30,000 ms; initial follow-up silence | 8,000 |
+| `idleTimeoutMs` | Integer 1,000–30,000 ms; initial follow-up silence | 3,000 |
 | `endDetection` | `"agent"`, `"phrases"` or `"both"` | `"both"` |
 | `endPhrases` | Up to 20 nonblank single-line phrases, each at most 200 characters | Empty list |
 | `useDecisionModel` | Boolean; opt in to [native Decision assistance](voice-and-recording.md#optional-native-decision-assistance) with the routed agent's centrally configured model | `false` |

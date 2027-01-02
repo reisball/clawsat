@@ -1,12 +1,19 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import { conversationSettings, validConversation, isClosingPhrase } from "../src/conversation.mjs";
 
 test("conversation mode is opt-in with bounded quiet time and optional phrases", () => {
   assert.deepEqual(conversationSettings(), {
-    enabled: false, maxFollowUps: 3, idleTimeoutMs: 8000, endDetection: "both", endPhrases: [], useDecisionModel: false,
+    enabled: false, maxFollowUps: 3, idleTimeoutMs: 3000, endDetection: "both", endPhrases: [], useDecisionModel: false,
   });
   assert.equal(conversationSettings({ enabled: true, maxFollowUps: "unlimited" }).maxFollowUps, "unlimited");
+  assert.equal(conversationSettings({ enabled: true }).idleTimeoutMs, 3000);
+  const manifest = JSON.parse(readFileSync(new URL("../openclaw.plugin.json", import.meta.url), "utf8"));
+  assert.equal(manifest.channelConfigs.clawsat.schema.properties.devices.items.properties.conversation.properties.idleTimeoutMs.default, 3000);
+  for (const idleTimeoutMs of [1000, 5000, 30000]) {
+    assert.equal(conversationSettings({ enabled: true, idleTimeoutMs }).idleTimeoutMs, idleTimeoutMs);
+  }
   assert.equal(validConversation({ maxFollowUps: 0 }), true);
 });
 

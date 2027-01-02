@@ -112,7 +112,7 @@
                       "type": "integer",
                       "minimum": 1000,
                       "maximum": 30000,
-                      "default": 8000
+                      "default": 3000
                     },
                     "endDetection": {
                       "type": "string",

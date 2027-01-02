@@ -20,7 +20,7 @@ export function validConversation(value) {
 export function conversationSettings(value) {
   if (!validConversation(value)) throw new TypeError("Invalid ClawSat conversation settings");
   return {
-    enabled: false, maxFollowUps: 3, idleTimeoutMs: 8000, endDetection: "both", endPhrases: [], useDecisionModel: false,
+    enabled: false, maxFollowUps: 3, idleTimeoutMs: 3000, endDetection: "both", endPhrases: [], useDecisionModel: false,
     ...value,
   };
 }
