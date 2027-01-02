@@ -91,6 +91,10 @@
                       "type": "boolean",
                       "default": false
                     },
+                    "useDecisionModel": {
+                      "type": "boolean",
+                      "default": false
+                    },
                     "maxFollowUps": {
                       "oneOf": [
                         {

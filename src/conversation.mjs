@@ -3,9 +3,10 @@
 export function validConversation(value) {
   if (value === undefined) return true;
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const keys = ["enabled", "maxFollowUps", "idleTimeoutMs", "endDetection", "endPhrases"];
+  const keys = ["enabled", "maxFollowUps", "idleTimeoutMs", "endDetection", "endPhrases", "useDecisionModel"];
   return Object.keys(value).every(key => keys.includes(key))
     && (value.enabled === undefined || typeof value.enabled === "boolean")
+    && (value.useDecisionModel === undefined || typeof value.useDecisionModel === "boolean")
     && (value.maxFollowUps === undefined || value.maxFollowUps === "unlimited"
       || Number.isInteger(value.maxFollowUps) && value.maxFollowUps >= 0 && value.maxFollowUps <= 1000)
     && (value.idleTimeoutMs === undefined
@@ -19,7 +20,7 @@ export function validConversation(value) {
 export function conversationSettings(value) {
   if (!validConversation(value)) throw new TypeError("Invalid ClawSat conversation settings");
   return {
-    enabled: false, maxFollowUps: 3, idleTimeoutMs: 8000, endDetection: "both", endPhrases: [],
+    enabled: false, maxFollowUps: 3, idleTimeoutMs: 8000, endDetection: "both", endPhrases: [], useDecisionModel: false,
     ...value,
   };
 }

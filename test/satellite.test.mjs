@@ -759,6 +759,34 @@ for (const maxFollowUps of [0, 1, 3, 'unlimited']) {
   });
 }
 
+test('Decision closure returns to wake-word standby without TTS or another recording', async t => {
+  const events = [];
+  const fx = conversationFixture(t, { enabled: true, useDecisionModel: true }, {
+    async runTurn({ onTranscript, onDecision }) {
+      onTranscript('Danke.');
+      onDecision({ outcome: 'close' });
+      return { kind: 'conversation-ended' };
+    },
+    report(event, details) { events.push({ event, details }); },
+  });
+  const intent = await fx.speak();
+  assert.equal(intent.continue_conversation, '0');
+  assert.equal(fx.device.frames.some(([event]) => ['TTS_START', 'TTS_END', 'ERROR'].includes(event)), false);
+  assert.equal(fx.device.frames.at(-1)[0], 'RUN_END');
+  assert.deepEqual(events.filter(x => x.event === 'conversation.decision').map(x => x.details.outcome), ['close']);
+  assert.equal(events.at(-1).details.outcome, 'conversation-ended');
+});
+
+test('Decision diagnostics stay absent when the optional integration is disabled', async t => {
+  const fx = conversationFixture(t, { enabled: true }, {
+    async runTurn(params) {
+      assert.equal(params.onDecision, undefined);
+      return { kind: 'audio', replyText: 'reply' };
+    },
+  });
+  assert.equal((await fx.speak()).continue_conversation, '1');
+});
+
 test('agent conversation end finishes the current spoken reply without rearming', async t => {
   const fx = conversationFixture(t, { enabled: true, maxFollowUps: 'unlimited' }, {
     async runTurn() { return { kind: 'audio', replyText: 'Goodbye', endConversation: true }; },

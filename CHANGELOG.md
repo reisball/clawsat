@@ -6,6 +6,7 @@ Planned source tag: `v0.3.0-dev.0`. This development version is not a published 
 
 ### Added
 
+- Optional per-device native Decision assistance for conversation control (#64), disabled by default. Use the routed agent's centrally selected model for contextual end/reply judgments; retain the normal agent on uncertainty, unavailable SDK/model support or errors. Clear closures may avoid another generated reply; pending final answers remain speakable. No provider configuration or audio classifier is added to the plugin.
 - Optional per-device turn-based conversation mode (#60): configurable additional listening rounds (including unlimited), quiet timeout and contextual conversation endings from the normal agent, plus optional exact closing phrases. Existing wake-word and single-follow-up behavior remains unchanged by default. No realtime model or firmware modification is required by the implementation; firmware playback timing and audibility still need hardware acceptance.
 
 ### Fixed

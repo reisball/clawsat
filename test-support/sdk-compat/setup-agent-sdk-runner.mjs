@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { usesLegacyAgentOutcome, usesLegacyToolLoading, usesPrivateToolLoadingPlanner } from "./sdk-contracts.mjs";
 const artifact = process.env.CLAWSAT_SDK_ARTIFACT;
@@ -16,6 +18,19 @@ registerHooks({ resolve(specifier, ctx, next) {
   return next(specifier, ctx);
 } });
 const { readAgentRunTerminalOutcome } = await import("openclaw/plugin-sdk/channel-inbound");
+const nativeSessions = await import("openclaw/plugin-sdk/session-store-runtime");
+assert.equal(typeof nativeSessions.resolveStorePath, "function");
+assert.equal(typeof nativeSessions.readRecentUserAssistantTextForSession, "function");
+const nativeSessionRoot = mkdtempSync(join(tmpdir(), "clawsat-native-context-"));
+try {
+  const agentId = "clawsat-sdk-fixture";
+  const storePath = nativeSessions.resolveStorePath(join(nativeSessionRoot, "{agentId}", "sessions.json"), { agentId });
+  assert.ok(storePath.startsWith(nativeSessionRoot));
+  const recent = await nativeSessions.readRecentUserAssistantTextForSession({
+    agentId, storePath, sessionKey: `agent:${agentId}:clawsat:default:direct:fixture`, limit: 4,
+  });
+  assert.deepEqual(recent, [], "native reader handles a new scoped voice session without invented context");
+} finally { rmSync(nativeSessionRoot, { recursive: true, force: true }); }
 const { withConversationDecision } = await import("../../src/conversation-agent.mjs");
 const { runOpenClawVoiceTurn } = await import("../../src/openclaw-turn.mjs");
 assert.equal(typeof readAgentRunTerminalOutcome, "function");
