@@ -1,5 +1,6 @@
 const pending = new Map();
 const NAME = "clawsat_end_conversation";
+const promptGuidance = "ClawSat hands-free conversation: the device listens again after your spoken reply unless you call clawsat_end_conversation. When the user closes the conversation after their request has been answered, call this tool before your normal final reply. A brief closing acknowledgement such as \"Danke.\", \"Danke, das war’s.\" or \"Thanks, that is all.\" ends the conversation in that context. Interpret the complete latest message: do not end when it includes another question or request, even if it starts with thanks. After calling the tool, give a short spoken acknowledgement; do not invite another question or offer further tasks. Do not speak control instructions or tool results.";
 
 // Only the in-flight dispatch can expose a decision. A factory captures that
 // exact scope, never a later turn looked up at execute-time.
@@ -25,7 +26,7 @@ export function registerConversationAgent(api) {
       if (!scope || ctx.runId !== scope.runId || ctx.messageChannel !== "clawsat") return null;
       return {
         name: NAME, label: "End ClawSat conversation",
-        description: "End this active hands-free voice conversation after the current spoken reply. Use only when the user's latest message clearly finishes the conversation (for example: thanks, that is all). Do not end for thanks followed by another question. Give a normal final spoken reply after calling this tool.",
+        description: "End this active hands-free voice conversation after the current spoken reply. Use for a closing acknowledgement after an answered request, including a brief Danke or thanks. Do not end for thanks followed by another question or request. Give a short normal spoken acknowledgement after calling this tool.",
         parameters: { type: "object", properties: {}, additionalProperties: false },
         async execute(_callId, args, signal) {
           signal?.throwIfAborted();
@@ -41,5 +42,5 @@ export function registerConversationAgent(api) {
         },
       };
     },
-  }, { name: NAME, workspaceAccess: false });
+  }, { name: NAME, workspaceAccess: false, promptGuidance });
 }

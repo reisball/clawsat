@@ -106,6 +106,10 @@ The test-only outcome fixture classifies stable November patches from 2026.11.33
 
 The declared minimum stays 2026.11.10. A compatibility range is not evidence that every intermediate or future release was tested. The version-independent adapter regressions use controlled callbacks; the SDK fixtures do not run a real model or prove a complete live voice turn. No new hardware, audibility or native Windows run is implied by these checks.
 
+### Conversation tool SDK checks
+
+The installed-host fixture also checks the native registrar's `promptGuidance`, executes the host's unchanged callable-tool guidance filter, and reads the real manifest loader's normalized loading metadata. OpenClaw 2026.11.10/November extended-stable and 2026.12.6 ignore the `loading` hint; 2026.12.16 and newer tested hosts retain it. On those hosts, a separate native planner check uses resolver-shaped tool metadata to verify direct selection. It is not a complete manifest-to-resolver or model execution proof. These fixture boundaries do not replace selected-model and microphone acceptance for a natural closing acknowledgement.
+
 The callback alone is not a complete dispatch-outcome contract: host-side recovery can mark the settled dispatch failed without another callback, even after reporting completion. After dispatch settles, ClawSat also reads `result.dispatchResult` through the public SDK accessor. A recorded failure or abort prevents synthesis. Successful command replies without an agent callback or recorded agent outcome remain accepted. Local package fixtures exercise the actual exported reader with synthetic host annotations and the ClawSat adapter; they do not execute the host's full recovery pipeline.
 
 ### Platform coverage

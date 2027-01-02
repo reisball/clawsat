@@ -1,6 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { usesLegacyAgentOutcome } from "../test-support/sdk-compat/sdk-contracts.mjs";
+import { usesLegacyAgentOutcome, usesLegacyToolLoading } from "../test-support/sdk-compat/sdk-contracts.mjs";
+
+test("loading fixture keeps verified older normalizers separate from modern hosts", () => {
+  for (const version of ["2026.11.10", "2026.11.36", "2026.11.99", "2026.12.6"])
+    assert.equal(usesLegacyToolLoading(version), true, version);
+  for (const version of ["2026.12.16", "2026.12.25", "2027.1.1-beta.1", "2027.1.1"])
+    assert.equal(usesLegacyToolLoading(version), false, version);
+});
 
 test("outcome fixture retains verified legacy contracts", () => {
   for (const version of ["2026.11.10", "2026.11.33", "2026.12.6"])

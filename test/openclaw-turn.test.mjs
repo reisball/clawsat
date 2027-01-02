@@ -270,8 +270,9 @@ test("rejects invalid audio metadata", async () => {
   }
 });
 
-test("passes the device prompt separately from the spoken transcript", async () => {
+test("preserves device prompt without manually assembling tool guidance", async () => {
   const fx = fixture();
+  fx.params.conversation = { enabled: true };
   fx.params.voicePrompt = "  Antworte ohne Markdown.  ";
   const inbound = fx.params.api.runtime.channel.inbound;
   const dispatch = inbound.dispatch;
@@ -285,6 +286,7 @@ test("passes the device prompt separately from the spoken transcript", async () 
 
 test("passes the configured location as context without changing the transcript", async () => {
   const fx = fixture();
+  fx.params.conversation = { enabled: true };
   fx.params.location = " Küche ";
   fx.params.voicePrompt = "Ohne Markdown.";
   const inbound = fx.params.api.runtime.channel.inbound;
@@ -308,7 +310,7 @@ for (const end of [true, false]) {
     fx.params.api.runtime.mediaUnderstanding.transcribeAudioFile = async () => ({ text:
       end ? 'Danke, ich brauche nichts mehr.' : 'Danke, und wie wird morgen das Wetter?' });
     fx.params.api.runtime.channel.inbound.dispatch = async (input) => {
-      assert.match(input.ctxPayload.GroupSystemPrompt, /complete current request in context/);
+      assert.equal(input.ctxPayload.GroupSystemPrompt, undefined, "tool guidance belongs to native registration");
       assert.equal(input.ctxPayload.Body, end ? 'Danke, ich brauche nichts mehr.' : 'Danke, und wie wird morgen das Wetter?');
       const tool = factory.create({ sessionKey: fx.params.route.sessionKey,
         messageChannel: 'clawsat', runId: input.replyOptions.runId, assertInvocationCurrent() {} });

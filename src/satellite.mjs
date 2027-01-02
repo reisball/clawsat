@@ -135,7 +135,7 @@ export function attachSatellite({
     const turn = {
       id: randomUUID(), isFollowUp, followUps: isFollowUp ? nextFollowUps + 1 : 0,
       chunks: [], bytes: 0, speechSamples: 0, quietSamples: 0, candidateSamples: 0,
-      controller: new AbortController(), processing: false,
+      controller: new AbortController(), processing: false, speechStarted: false,
       waitingForSpeech: conversationMode.enabled && isFollowUp,
     };
     nextConversationId = undefined;
@@ -150,7 +150,6 @@ export function attachSatellite({
     try {
       va.respondToRequest();
       send("RUN_START");
-      send("STT_VAD_START");
       send("STT_START");
       diagnose("turn.started", { turnId: turn.id });
     } catch {
@@ -184,6 +183,11 @@ export function attachSatellite({
       if (isVoiced) {
         turn.speechSamples += samples;
         turn.quietSamples = 0;
+        if (!turn.speechStarted && turn.speechSamples >= minSpeechSamples) {
+          turn.speechStarted = true;
+          try { send("STT_VAD_START"); }
+          catch { end(turn, "failed"); return; }
+        }
         if (waiting && turn.speechSamples < minSpeechSamples) {
           clearTimeout(turn.candidateTimer);
           turn.candidateTimer = setTimeout(() => {

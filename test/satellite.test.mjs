@@ -91,7 +91,7 @@ test("synthetic Native API wake and follow-up speak through HTTP in the same SDK
   assert.deepEqual(await first, ["turn.ended", "sent"]);
   const firstFrames = device.frames.splice(1);
   assert.deepEqual(firstFrames.map(([name]) => name), [
-    "ACK", "RUN_START", "STT_VAD_START", "STT_START", "STT_VAD_END", "STT_END", "INTENT_START",
+    "ACK", "RUN_START", "STT_START", "STT_VAD_START", "STT_VAD_END", "STT_END", "INTENT_START",
     "INTENT_END", "TTS_START", "TTS_END", "RUN_END",
   ]);
   const firstUrl = firstFrames[9][1].url;
@@ -676,6 +676,73 @@ function conversationFixture(t, conversation, options = {}) {
     },
   };
 }
+
+for (const enabled of [false, true]) {
+  test(`native speech phases wait for qualified speech and occur once: conversation=${enabled}`, async t => {
+    const fx = conversationFixture(t, { enabled });
+    fx.device.start();
+    const phases = () => fx.device.frames.map(([name]) => name);
+    assert.deepEqual(phases(), ['ACK', 'RUN_START', 'STT_START']);
+    fx.device.emit('voiceAssistantAudio', { data: Buffer.alloc(3200) });
+    const speech = Buffer.alloc(1600);
+    for (let n = 0; n < speech.length; n += 2) speech.writeInt16LE(3000, n);
+    fx.device.emit('voiceAssistantAudio', { data: speech });
+    assert.equal(phases().includes('STT_VAD_START'), false, '50ms is not yet qualified speech');
+    fx.device.emit('voiceAssistantAudio', { data: speech });
+    assert.deepEqual(phases(), ['ACK', 'RUN_START', 'STT_START', 'STT_VAD_START']);
+    fx.device.emit('voiceAssistantAudio', { data: speech });
+    fx.device.emit('voiceAssistantAudio', { data: Buffer.alloc(22400) });
+    await setImmediate();
+    assert.equal(phases().filter(name => name === 'STT_VAD_START').length, 1);
+    assert.equal(phases().filter(name => name === 'STT_VAD_END').length, 1);
+    assert.ok(phases().indexOf('STT_START') < phases().indexOf('STT_VAD_START'));
+    assert.ok(phases().indexOf('STT_VAD_START') < phases().indexOf('STT_VAD_END'));
+  });
+}
+
+test('silent follow-up and cancellation never announce detected speech', async t => {
+  const fx = conversationFixture(t, { enabled: true, idleTimeoutMs: 1000 });
+  const first = await fx.speak();
+  fx.device.frames.length = 0;
+  fx.device.start(first.conversation_id);
+  const click = Buffer.alloc(1024);
+  for (let n = 0; n < click.length; n += 2) click.writeInt16LE(3000, n);
+  fx.device.emit('voiceAssistantAudio', { data: click });
+  fx.device.emit('voiceAssistantAudio', { data: Buffer.alloc(32000) });
+  assert.equal(fx.outcomes.at(-1), 'empty-input');
+  assert.equal(fx.device.frames.some(([name]) => name === 'STT_VAD_START' || name === 'STT_VAD_END'), false);
+  fx.device.start();
+  fx.device.emit('voiceAssistantRequest', { start: false });
+  assert.equal(fx.outcomes.at(-1), 'cancelled');
+  assert.equal(fx.device.frames.some(([name]) => name === 'STT_VAD_START' || name === 'STT_VAD_END'), false);
+});
+
+test('failure sending detected-speech event ends the turn without provider work', async t => {
+  const fx = conversationFixture(t, { enabled: true });
+  const send = fx.device.voiceAssistant.sendEvent;
+  fx.device.voiceAssistant.sendEvent = (number, fields) => {
+    if (number === VoiceAssistantEvent.STT_VAD_START) throw new Error('fixture send failure');
+    send(number, fields);
+  };
+  fx.device.start();
+  fx.device.capture();
+  await setImmediate();
+  assert.equal(fx.outcomes.at(-1), 'failed');
+  assert.equal(fx.calls.length, 0);
+  assert.equal(fx.device.frames.some(([name]) => name === 'TTS_END'), false);
+});
+
+test('a follow-up announces its own detected speech only after new audio', async t => {
+  const fx = conversationFixture(t, { enabled: true });
+  const first = await fx.speak();
+  fx.device.frames.length = 0;
+  fx.device.start(first.conversation_id);
+  assert.deepEqual(fx.device.frames.map(([name]) => name), ['ACK', 'RUN_START', 'STT_START']);
+  fx.device.capture();
+  await setImmediate();
+  assert.equal(fx.device.frames.filter(([name]) => name === 'STT_VAD_START').length, 1);
+  assert.equal(fx.outcomes.at(-1), 'sent');
+});
 
 for (const maxFollowUps of [0, 1, 3, 'unlimited']) {
   test(`conversation permits exactly configured additional rounds: ${maxFollowUps}`, async t => {

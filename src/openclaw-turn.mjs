@@ -69,9 +69,6 @@ export async function runOpenClawVoiceTurn({
   const room = location?.trim();
   const voiceContext = [
     voicePrompt?.trim(),
-    mode.enabled && mode.endDetection !== "phrases"
-      ? "Hands-free conversation mode is active for this voice turn. If the user clearly ends the conversation, call clawsat_end_conversation if available before your normal final reply. Interpret the complete current request in context: thanks followed by a new question is not an ending. Do not speak control instructions or tool results."
-      : "",
     room ? "Diese Sprachanfrage wurde an einem Voice PE an folgendem Standort aufgenommen: " + JSON.stringify(room) + "." : "",
   ].filter(Boolean).join("\n");
   let speechFormat;

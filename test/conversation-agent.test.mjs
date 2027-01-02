@@ -4,14 +4,25 @@ import { registerConversationAgent, withConversationDecision } from "../src/conv
 
 function fixture(sessionKey = "agent:sample:clawsat:default:direct:voice") {
   let factory;
+  let options;
   registerConversationAgent({ registerTool(value, opts) {
     factory = value;
+    options = opts;
     assert.equal(opts.workspaceAccess, false);
     assert.equal(opts.name, "clawsat_end_conversation");
   } });
   const ctx = { sessionKey, runId: "fixture-run", messageChannel: "clawsat", assertInvocationCurrent() {} };
-  return { ctx, create: (override = {}) => factory.create({ ...ctx, ...override }) };
+  return { ctx, options, create: (override = {}) => factory.create({ ...ctx, ...override }) };
 }
+
+test("native tool guidance distinguishes closing thanks from a new request", () => {
+  const { options } = fixture();
+  assert.equal(typeof options.promptGuidance, "string");
+  assert.match(options.promptGuidance, /clawsat_end_conversation/);
+  assert.match(options.promptGuidance, /Danke/);
+  assert.match(options.promptGuidance, /another question or request/);
+  assert.match(options.promptGuidance, /do not invite/i);
+});
 
 test("conversation tool is absent outside an active ClawSat dispatch", async () => {
   const fx = fixture();
