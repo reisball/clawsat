@@ -328,6 +328,121 @@ for (const end of [true, false]) {
   });
 }
 
+function decisionFixture(endProbability = 0.95, replyProbability = 0.05) {
+  const fx = fixture();
+  const controller = new AbortController();
+  fx.params.signal = controller.signal;
+  fx.params.conversation = { enabled: true, endDetection: 'agent', useDecisionModel: true };
+  fx.params.conversationContext = [
+    { role: 'user', text: 'Wie lange braucht der Reis?' },
+    { role: 'assistant', text: 'Etwa fünfzehn Minuten.' },
+  ];
+  fx.decisions = [];
+  fx.params.onDecision = details => fx.decisions.push(details);
+  fx.params.api.runtime.decisions = {
+    async evaluate(batch, options) {
+      fx.calls.push('decision');
+      assert.equal(options.agentId, fx.params.route.agentId);
+      assert.equal(options.signal, controller.signal);
+      assert.equal(options.purpose, 'clawsat.conversation');
+      assert.ok(options.rubricVersion);
+      assert.ok(options.timeoutMs > 0 && options.timeoutMs <= 5000);
+      options.assertCurrent();
+      assert.equal(batch.state.utterance, 'sample input');
+      assert.deepEqual(batch.state.conversation, fx.params.conversationContext);
+      assert.equal(batch.questions.end_conversation.type, 'boolean');
+      assert.equal(batch.questions.reply_required.type, 'boolean');
+      return { status: 'ok', result: { answers: {
+        end_conversation: { type: 'boolean', probabilityTrue: endProbability },
+        reply_required: { type: 'boolean', probabilityTrue: replyProbability },
+      } } };
+    },
+  };
+  return { ...fx, controller };
+}
+
+test('native Decision closure avoids another agent reply and synthesized audio', async () => {
+  const fx = decisionFixture();
+  assert.deepEqual(await runOpenClawVoiceTurn(fx.params), { kind: 'conversation-ended' });
+  assert.deepEqual(fx.calls, ['stt', 'decision']);
+});
+
+test('native Decision can retain a pending reply and end only after its speech', async () => {
+  const fx = decisionFixture(0.95, 0.95);
+  const result = await runOpenClawVoiceTurn(fx.params);
+  assert.equal(result.kind, 'audio');
+  assert.equal(result.endConversation, true);
+  assert.deepEqual(fx.calls, ['stt', 'decision', 'dispatch', 'tts']);
+});
+
+for (const [label, endProbability, replyProbability] of [
+  ['continuing question', 0.05, 0.95], ['uncertain acknowledgement', 0.6, 0.45],
+  ['non-closing acknowledgement', 0.05, 0.05],
+]) {
+  test(`native Decision preserves normal agent handling for ${label}`, async () => {
+    const fx = decisionFixture(endProbability, replyProbability);
+    const result = await runOpenClawVoiceTurn(fx.params);
+    assert.equal(result.kind, 'audio');
+    assert.equal(result.endConversation, false);
+    assert.deepEqual(fx.calls, ['stt', 'decision', 'dispatch', 'tts']);
+  });
+}
+
+for (const mode of [{ enabled: false, useDecisionModel: true }, { enabled: true }]) {
+  test(`Decision integration stays disabled for ${JSON.stringify(mode)}`, async () => {
+    const fx = decisionFixture();
+    fx.params.conversation = mode;
+    assert.equal((await runOpenClawVoiceTurn(fx.params)).kind, 'audio');
+    assert.deepEqual(fx.calls, ['stt', 'dispatch', 'tts']);
+  });
+}
+
+for (const outcome of [
+  { status: 'unavailable', reason: 'not-configured' },
+  { status: 'unavailable', reason: 'deadline' },
+  { status: 'ok', result: { answers: {} } },
+  { status: 'ok', result: { answers: {
+    end_conversation: { type: 'boolean', probabilityTrue: 0.99 },
+    reply_required: { type: 'boolean', probabilityTrue: Number.NaN },
+  } } },
+]) {
+  test(`Decision ${JSON.stringify(outcome)} falls back without dropping the utterance`, async () => {
+    const fx = decisionFixture();
+    fx.params.api.runtime.decisions.evaluate = async () => { fx.calls.push('decision'); return outcome; };
+    const result = await runOpenClawVoiceTurn(fx.params);
+    assert.equal(result.kind, 'audio');
+    assert.equal(result.endConversation, false);
+    assert.deepEqual(fx.calls, ['stt', 'decision', 'dispatch', 'tts']);
+  });
+}
+
+test('a rejected Decision evaluation preserves the ordinary reply path', async () => {
+  const fx = decisionFixture();
+  fx.params.api.runtime.decisions.evaluate = async () => {
+    fx.calls.push('decision'); throw new Error('synthetic provider failure');
+  };
+  assert.equal((await runOpenClawVoiceTurn(fx.params)).kind, 'audio');
+  assert.deepEqual(fx.calls, ['stt', 'decision', 'dispatch', 'tts']);
+});
+
+test('older host without decisions retains the existing agent conversation', async () => {
+  const fx = decisionFixture();
+  delete fx.params.api.runtime.decisions;
+  const result = await runOpenClawVoiceTurn(fx.params);
+  assert.equal(result.kind, 'audio');
+  assert.equal(result.endConversation, false);
+  assert.deepEqual(fx.calls, ['stt', 'dispatch', 'tts']);
+});
+
+test('aborting during Decision cannot dispatch or speak late output', async () => {
+  const fx = decisionFixture();
+  fx.params.api.runtime.decisions.evaluate = async () => {
+    fx.calls.push('decision'); fx.controller.abort(); throw new Error('synthetic late error');
+  };
+  await assert.rejects(runOpenClawVoiceTurn(fx.params), { name: 'AbortError' });
+  assert.deepEqual(fx.calls, ['stt', 'decision']);
+});
+
 for (const endDetection of ['phrases', 'both', 'agent']) {
   test(`configured closing utterance with detection mode ${endDetection}`, async () => {
     const fx = fixture();

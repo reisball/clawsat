@@ -76,13 +76,39 @@ A wake word starts the first turn. Each successful spoken reply may request anot
 
 ### Natural conversation endings
 
-With `endDetection: "agent"` or `"both"` (the default), the same normal agent run can call `clawsat_end_conversation` when the user's complete request clearly finishes the conversation. A brief closing “Danke” or “Thanks” after an answered request is an ending in that context, while “Thanks, and what about tomorrow?” remains a question. The tool asks for a short spoken acknowledgement without inviting another question. There is no built-in mandatory closing word and no separate classification model. The current final answer is still spoken; the tool only disables the next recording. Tool text is not part of speech synthesis.
+With `endDetection: "agent"` or `"both"` (the default), the same normal agent run can call `clawsat_end_conversation` when the user's complete request clearly finishes the conversation. A brief closing “Danke” or “Thanks” after an answered request is an ending in that context, while “Thanks, and what about tomorrow?” remains a question. The tool asks for a short spoken acknowledgement without inviting another question. There is no built-in mandatory closing word. By default no separate classification model is used; optional native Decision assistance is described below. The current final answer is still spoken; the tool only disables the next recording. Tool text is not part of speech synthesis.
 
 ClawSat declares OpenClaw's native `loading: "always"` metadata for this small tool and registers its usage instructions with `promptGuidance`. The host controls tool placement, budget and policy; the factory still offers it only during the matching active conversation turn. Older hosts such as OpenClaw 2026.11.10/November extended-stable and 2026.12.6 ignore this loading hint but still support native tool guidance. Tool instructions are not manually appended to the device's voice prompt. Your configured voice prompt and location are unchanged.
 
 Normal OpenClaw tool policy applies. The selected agent must be allowed to use `clawsat_end_conversation`; ClawSat does not override a deny rule. Setting `plugins.entries.clawsat.hooks.allowPromptModification` to `false` also suppresses the native usage guidance; ClawSat does not bypass that host policy. If the agent does not call it, the configured round limit and quiet timeout still apply. Contextual recognition depends on the selected agent and is not guaranteed by offline fixtures.
 
 `endDetection: "phrases"` uses only `endPhrases`. `"both"` combines them with the agent decision, and `"agent"` ignores the phrase list. The optional list defaults to empty. Phrases match the **whole transcribed utterance**, ignoring case, punctuation and whitespace; they do not match substrings in longer questions. A matching phrase still goes through the normal agent so it can give a final spoken acknowledgement.
+
+### Optional native Decision assistance
+
+Set `conversation.useDecisionModel` to `true` on an existing conversation-enabled device to try OpenClaw's native Decision model. It defaults to `false`; merely configuring a Decision model in OpenClaw does not enable this ClawSat option.
+
+```json
+{
+  "conversation": {
+    "enabled": true,
+    "maxFollowUps": "unlimited",
+    "idleTimeoutMs": 5000,
+    "endDetection": "agent",
+    "useDecisionModel": true
+  }
+}
+```
+
+Merge the settings into that device entry rather than replacing its other configuration. Model selection and credentials stay in OpenClaw: the routed agent's `decisionModel` override or the central default is used. There is no ClawSat provider/model setting, download or extra keyword list. The native call asks two independent questions using the complete current transcript and at most four recent text contributions from the same routed session: whether the conversation is ending and whether a substantive reply or pending task still needs handling.
+
+A clear end with no substantive reply returns the device to wake-word standby without another agent response or synthesized goodbye. A clear end that still needs a final answer runs the normal agent and speaks its reply before disabling the next recording. A continuing request runs the normal agent, which can still use its conversation-end tool. An acknowledgement with no clear closing intent is not silently discarded; it also goes to the normal agent.
+
+Both answers must provide valid Boolean probabilities outside the uncertainty interval: at least `0.8` for true, at most `0.2` for false. These are conservative routing thresholds, not a measured accuracy guarantee. Missing answers, uncertainty, question errors, unavailable models or runtime support, provider failure and the native three-second deadline retain the existing agent/phrase behavior. Cancellation stops the turn instead of starting another agent or allowing late audio. ClawSat does not retry providers or switch models.
+
+Context comes from OpenClaw's public `session-store-runtime` reader using the routed agent and device session, not a local transcript parser or a second message cache. Native record IDs and timestamps are not sent as evidence. If that optional reader cannot supply a context result, the normal agent handles the turn.
+
+The extra call occurs only when conversation mode and `useDecisionModel` are both enabled. It can add latency and configured-provider cost; the selected provider receives the supplied text context. This is intent classification, not an audio/VAD replacement: a transcript cannot establish whether the microphone captured actual speech. Capture limits, end-of-speech detection and `idleTimeoutMs` are unchanged. Older supported OpenClaw versions without the optional Decision runtime keep the normal agent path.
 
 ### Firmware and verification boundary
 

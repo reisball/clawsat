@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { conversationSettings, isClosingPhrase } from "./conversation.mjs";
 import { withConversationDecision } from "./conversation-agent.mjs";
+import { decideConversation } from "./conversation-decisions.mjs";
 import { runVoiceTurn } from "./turn.mjs";
 
 export const channel = "clawsat";
@@ -52,7 +53,7 @@ function isEmptyCapture(decision) {
 // Call only after transport admission. Route and context must come from
 // the host, never from the satellite. The host owns the speech configuration.
 export async function runOpenClawVoiceTurn({
-  api, synthesizeSpeech, readAgentRunTerminalOutcome, accountId, route, ctxPayload, pcm, signal, onTranscript, voicePrompt, location, conversation,
+  api, synthesizeSpeech, readAgentRunTerminalOutcome, accountId, route, ctxPayload, pcm, signal, onTranscript, voicePrompt, location, conversation, conversationContext, readConversationContext, onDecision,
 }) {
   const resolvedRoute = route && { ...route };
   if (!isId(accountId) || !isId(resolvedRoute?.agentId) || !isId(resolvedRoute?.sessionKey) ||
@@ -66,6 +67,7 @@ export async function runOpenClawVoiceTurn({
   const assertCurrent = () => signal?.throwIfAborted();
   const mode = conversationSettings(conversation);
   let endConversation = false;
+  let suppressedReply = false;
   const room = location?.trim();
   const voiceContext = [
     voicePrompt?.trim(),
@@ -96,6 +98,15 @@ export async function runOpenClawVoiceTurn({
       assertCurrent();
       onTranscript?.(transcript);
       endConversation = isClosingPhrase(transcript, mode);
+      if (mode.enabled && mode.useDecisionModel) {
+        const decision = await decideConversation({ runtime, agentId, sessionKey, transcript,
+          context: conversationContext, readContext: readConversationContext, signal, onDecision });
+        endConversation ||= decision?.endConversation === true;
+        if (decision?.replyRequired === false) {
+          suppressedReply = true;
+          return "";
+        }
+      }
       const parts = [];
       let size = 0;
       let failed = false;
@@ -167,5 +178,6 @@ export async function runOpenClawVoiceTurn({
       return clip.audioBuffer;
     },
   });
+  if (suppressedReply && result.kind === "empty-reply") return { kind: "conversation-ended" };
   return result.kind === "audio" ? { ...result, speechFormat, fileExtension, replyText, ...(mode.enabled ? { endConversation } : {}) } : result;
 }

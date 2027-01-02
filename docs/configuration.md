@@ -72,6 +72,7 @@ Per-device `conversation` is supported only with `voice_pe` output. It is not in
 | `idleTimeoutMs` | Integer 1,000–30,000 ms; initial follow-up silence | 8,000 |
 | `endDetection` | `"agent"`, `"phrases"` or `"both"` | `"both"` |
 | `endPhrases` | Up to 20 nonblank single-line phrases, each at most 200 characters | Empty list |
+| `useDecisionModel` | Boolean; opt in to [native Decision assistance](voice-and-recording.md#optional-native-decision-assistance) with the routed agent's centrally configured model | `false` |
 
 When enabled, this mode supersedes `followUp`. Disabling it preserves the existing option, voice prompt, routing and recording settings. Unknown or invalid conversation settings are rejected. The natural ending tool is turn- and run-bound and does not change agent permissions or reset its session.
 

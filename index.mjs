@@ -3,6 +3,7 @@ import { defineChannelPluginEntry } from "openclaw/plugin-sdk/channel-core";
 import { resolveAgentRoute } from "openclaw/plugin-sdk/routing";
 import { readAgentRunTerminalOutcome } from "openclaw/plugin-sdk/channel-inbound";
 import { synthesizeSpeech } from "openclaw/plugin-sdk/tts-runtime";
+import * as sessionStore from "openclaw/plugin-sdk/session-store-runtime";
 import { runOpenClawVoiceTurn, channel } from "./src/openclaw-turn.mjs";
 import { validConversation } from "./src/conversation.mjs";
 import { runNativeDevice } from "./src/native.mjs";
@@ -108,9 +109,15 @@ const plugin = {
             deviceId: device.id, ...details,
           }));
         },
-        runTurn({ pcm, signal, turnId, onTranscript }) {
+        runTurn({ pcm, signal, turnId, onTranscript, onDecision }) {
           return runOpenClawVoiceTurn({
-            api: { config: ctx.cfg, runtime: pluginRuntime }, synthesizeSpeech, readAgentRunTerminalOutcome, accountId, route, pcm, signal, onTranscript, voicePrompt: device.voicePrompt, location: device.location, conversation: device.conversation,
+            api: { config: ctx.cfg, runtime: pluginRuntime }, synthesizeSpeech, readAgentRunTerminalOutcome, accountId, route, pcm, signal, onTranscript, onDecision,
+            readConversationContext: typeof sessionStore.readRecentUserAssistantTextForSession === "function"
+              ? ({ agentId, sessionKey }) => sessionStore.readRecentUserAssistantTextForSession({
+                agentId, sessionKey, limit: 4,
+                storePath: sessionStore.resolveStorePath(ctx.cfg.session?.store, { agentId }),
+              }) : undefined,
+            voicePrompt: device.voicePrompt, location: device.location, conversation: device.conversation,
             ctxPayload: { SessionKey: route.sessionKey, SenderId: device.id, From: channel + ":" + device.id,
               To: channel + ":" + accountId, MessageSid: turnId, Timestamp: Date.now() },
           });

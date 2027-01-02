@@ -68,6 +68,9 @@ export function attachSatellite({
       const { signal } = turn.controller;
       const result = await runTurn({
         pcm, signal, turnId: turn.id,
+        ...(conversationMode.enabled && conversationMode.useDecisionModel ? {
+          onDecision(details) { diagnose("conversation.decision", { turnId: turn.id, ...details }); },
+        } : {}),
         onTranscript(text) {
           signal.throwIfAborted();
           send("STT_END", { text: text.slice(0, 500) });
