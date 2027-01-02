@@ -29,6 +29,13 @@ test("actual SDK channel entry registers agent setup in full and tool-discovery 
   }
 });
 
+test("conversation end tool requests native always-loaded placement", () => {
+  const manifest = JSON.parse(readFileSync(new URL("../openclaw.plugin.json", import.meta.url), "utf8"));
+  assert.deepEqual(manifest.toolMetadata, {
+    clawsat_end_conversation: { loading: "always" },
+  });
+});
+
 test("manifest declares the exact agent tool contract required by the real registrar", () => {
   const manifest = JSON.parse(readFileSync(new URL("../openclaw.plugin.json", import.meta.url), "utf8"));
   assert.deepEqual(manifest.contracts?.tools, ["clawsat_setup", "clawsat_end_conversation"]);

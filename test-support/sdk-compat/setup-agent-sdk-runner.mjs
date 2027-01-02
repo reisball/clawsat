@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
-import { usesLegacyAgentOutcome } from "./sdk-contracts.mjs";
+import { usesLegacyAgentOutcome, usesLegacyToolLoading, usesPrivateToolLoadingPlanner } from "./sdk-contracts.mjs";
 const artifact = process.env.CLAWSAT_SDK_ARTIFACT;
 const sdkVersion = JSON.parse(readFileSync(artifact + "/package.json", "utf8")).version;
 // Verified legacy contracts only; unknown/newer SDKs retain the strict assertions.
@@ -61,7 +61,18 @@ const manifest = JSON.parse(readFileSync("./openclaw.plugin.json", "utf8"));
 // normalizers in an isolated registry. Schema diagnostics/lifecycle adapters
 // are inert here: no live loader/profile/provider access is needed.
 const { loadSdkInternals } = await import("./sdk-bundle-fixture.mjs");
-const { registrar, sanitize, exceedsLimit, notify } = await loadSdkInternals(artifact);
+const { registrar, sanitize, exceedsLimit, notify, toolGuidance, manifestLoaders, importNamed } = await loadSdkInternals(artifact);
+// These verified older normalizers safely ignore the native loading hint.
+const legacyLoading = usesLegacyToolLoading(sdkVersion);
+for (const loadManifest of manifestLoaders) {
+  const parsedManifest = loadManifest(process.cwd());
+  assert.equal(parsedManifest.ok, true, parsedManifest.error);
+  assert.equal(parsedManifest.manifest.toolMetadata?.clawsat_end_conversation?.loading,
+    legacyLoading ? undefined : "always", "OpenClaw " + sdkVersion + ": native loading hint");
+}
+const checkPlanner = !legacyLoading && !usesPrivateToolLoadingPlanner(sdkVersion);
+const selectAlwaysLoaded = checkPlanner ? await importNamed("selectAlwaysLoadedPluginToolNames") : undefined;
+const markTool = checkPlanner ? await importNamed("setPluginToolMeta") : undefined;
 const rejected = [], rejectedTools = [];
 registrar(rejectedTools, rejected)({ id: "clawsat", toolNames: [] }, { contextVersion: 2, create() {} }, { name: "clawsat_setup" });
 assert.equal(rejectedTools.length, 0);
@@ -155,6 +166,13 @@ for (const registrationMode of ["tool-discovery", "full"]) {
   assert.equal(tool.name, "clawsat_setup");
   assert.deepEqual(hooks[0].opts.matcher, ["clawsat_setup"]);
   assert.equal(tools[1].contextVersion, 2);
+  assert.equal(tools[1].workspaceAccess, false);
+  assert.match(tools[1].promptGuidance, /Danke/);
+  const guidanceTools = tools.map(tool => ({ ...tool, pluginId: "clawsat" }));
+  assert.deepEqual(toolGuidance(guidanceTools, ["clawsat_end_conversation"]), [tools[1].promptGuidance]);
+  assert.deepEqual(toolGuidance(guidanceTools, [" CLAWSAT_END_CONVERSATION "]), [tools[1].promptGuidance]);
+  assert.deepEqual(toolGuidance(guidanceTools, ["clawsat_setup", "unrelated"]), []);
+  assert.deepEqual(toolGuidance(guidanceTools, []), []);
   assert.throws(() => tools[1].factory({}), /host invocation authority/);
   const voiceContext = { sessionKey: "agent:sdk:clawsat:default:direct:fixture",
     runId: "clawsat-sdk-conversation", messageChannel: "clawsat", assertInvocationCurrent() {} };
@@ -164,6 +182,14 @@ for (const registrationMode of ["tool-discovery", "full"]) {
     assert.equal(tools[1].factory({ ...voiceContext, messageChannel: "other" }), null);
     const ending = tools[1].factory(voiceContext);
     assert.equal(ending.name, "clawsat_end_conversation");
+    if (selectAlwaysLoaded) {
+      // Exercise the host planner with resolver-shaped metadata. The native
+      // manifest read above separately checks the actual loading declaration;
+      // this does not claim a complete resolver/model run.
+      assert.deepEqual(selectAlwaysLoaded([ending]), []);
+      markTool(ending, { pluginId: "clawsat", optional: false, alwaysLoadedRank: 0 });
+      assert.deepEqual(selectAlwaysLoaded([ending]), [ending.name]);
+    }
     const response = await ending.execute("end", {});
     assert.equal(response.details.endConversation, true);
     return "normal final answer";

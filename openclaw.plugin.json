@@ -3,6 +3,9 @@
   "name": "ClawSat",
   "categories": ["voice"],
   "contracts": { "tools": ["clawsat_setup", "clawsat_end_conversation"] },
+  "toolMetadata": {
+    "clawsat_end_conversation": { "loading": "always" }
+  },
   "channels": [
     "clawsat"
   ],
