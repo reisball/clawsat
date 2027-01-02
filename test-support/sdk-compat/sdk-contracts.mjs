@@ -6,6 +6,12 @@ export function usesLegacyToolLoading(version) {
   return /^2026\.11\.\d+$/.test(version) || version === "2026.12.6";
 }
 
+export function usesPrivateToolLoadingPlanner(version) {
+  // 2026.12.13 preserves the manifest loading hint but does not export the
+  // planner helper. Skip only that internal check, never the manifest assertion.
+  return version === "2026.12.13";
+}
+
 export function usesLegacyAgentOutcome(version) {
   // The November extended-stable line from 2026.11.33 retains completed/failed:
   // https://github.com/openclaw/openclaw/blob/v2026.11.34/src/channels/turn/agent-run-terminal-outcome.ts

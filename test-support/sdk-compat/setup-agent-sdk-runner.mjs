@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
-import { usesLegacyAgentOutcome, usesLegacyToolLoading } from "./sdk-contracts.mjs";
+import { usesLegacyAgentOutcome, usesLegacyToolLoading, usesPrivateToolLoadingPlanner } from "./sdk-contracts.mjs";
 const artifact = process.env.CLAWSAT_SDK_ARTIFACT;
 const sdkVersion = JSON.parse(readFileSync(artifact + "/package.json", "utf8")).version;
 // Verified legacy contracts only; unknown/newer SDKs retain the strict assertions.
@@ -70,8 +70,9 @@ for (const loadManifest of manifestLoaders) {
   assert.equal(parsedManifest.manifest.toolMetadata?.clawsat_end_conversation?.loading,
     legacyLoading ? undefined : "always", "OpenClaw " + sdkVersion + ": native loading hint");
 }
-const selectAlwaysLoaded = legacyLoading ? undefined : await importNamed("selectAlwaysLoadedPluginToolNames");
-const markTool = legacyLoading ? undefined : await importNamed("setPluginToolMeta");
+const checkPlanner = !legacyLoading && !usesPrivateToolLoadingPlanner(sdkVersion);
+const selectAlwaysLoaded = checkPlanner ? await importNamed("selectAlwaysLoadedPluginToolNames") : undefined;
+const markTool = checkPlanner ? await importNamed("setPluginToolMeta") : undefined;
 const rejected = [], rejectedTools = [];
 registrar(rejectedTools, rejected)({ id: "clawsat", toolNames: [] }, { contextVersion: 2, create() {} }, { name: "clawsat_setup" });
 assert.equal(rejectedTools.length, 0);
